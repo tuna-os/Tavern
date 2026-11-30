@@ -137,6 +137,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self.browse_page.connect('remove-requested', self._on_remove_requested)
         self.search_page.connect('remove-requested', self._on_remove_requested)
         self.installed_page.connect('remove-requested', self._on_remove_requested)
+        self.installed_page.connect('update-requested', self._on_update_requested)
         self.tap_page.connect('remove-requested', self._on_remove_requested)
         pages_time = (time.perf_counter() - pages_start) * 1000
         _log.info('Pages wired: %.1f ms', pages_time)
@@ -204,6 +205,9 @@ class TavernWindow(Adw.ApplicationWindow):
         self.backend_lifecycle = BackendLifecycle(
             self.backend, self.task_manager, self._settings)
         self.backend_lifecycle.start()
+        from .brew_env import is_brew_available
+        if is_brew_available() and hasattr(self.doctor_page, 'prewarm'):
+            GLib.idle_add(self.doctor_page.prewarm)
         backend_load_time = (time.perf_counter() - backend_load_start) * 1000
         _log.info('Backend.load_all_async() started: %.1f ms', backend_load_time)
         
@@ -429,6 +433,10 @@ class TavernWindow(Adw.ApplicationWindow):
     def _on_remove_requested(self, page, package):
         _log.info('Remove requested from page: %s (%s)', package.name, package.pkg_type)
         self.task_manager.remove(package)
+
+    def _on_update_requested(self, page, package):
+        _log.info('Update requested from page: %s (%s)', package.name, package.pkg_type)
+        self.task_manager.upgrade(package)
 
     def _on_package_history_requested(self, card, package):
         """Open version history dialog for a package."""

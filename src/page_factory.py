@@ -47,6 +47,8 @@ class PageFactory:
         tap_page.set_backend(self.backend)
         doctor_page.set_task_manager(self.task_manager)
         doctor_page.set_runner(self.runner)
+        if hasattr(doctor_page, 'set_state_db'):
+            doctor_page.set_state_db(getattr(self.backend, '_state_db', None))
 
     def create_package_details(self, package):
         """Create the package-details navigation page."""

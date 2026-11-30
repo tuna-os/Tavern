@@ -66,15 +66,26 @@ class CacheMixin:
         return os.path.join(self._cache_dir, f'{name}.json')
 
     def _load_cached(self, name, max_age=3600):
+        state_db = getattr(self, '_state_db', None)
+        if state_db is not None and name in ('formulae', 'casks'):
+            data, stale = state_db.get_blob(f'catalog_{name}', max_age=max_age)
+            if data is not None:
+                _log.debug('SQLite catalog hit: %s  stale=%s', name, stale)
+                return data, stale
         path = self._cache_path(name)
         data, stale = cache_manager_for(self).read_json(path, max_age)
         if data is None:
             _log.debug('Cache miss: %s', name)
         else:
             _log.debug('Cache hit: %s  stale=%s', name, stale)
+            if state_db is not None and name in ('formulae', 'casks'):
+                state_db.set_blob(f'catalog_{name}', data)
         return data, stale
 
     def _save_cache(self, name, data):
+        state_db = getattr(self, '_state_db', None)
+        if state_db is not None and name in ('formulae', 'casks'):
+            state_db.set_blob(f'catalog_{name}', data)
         try:
             cache_manager_for(self).atomic_write_json(self._cache_path(name), data)
             _log.debug('Cache saved: %s', name)

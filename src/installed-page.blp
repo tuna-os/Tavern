@@ -10,8 +10,10 @@ template $TavernInstalledPage: Adw.Bin {
       condition ("max-width: 700sp")
 
       setters {
+        updates_flow.min-children-per-line: 1;
+        updates_flow.max-children-per-line: 1;
         installed_flow.min-children-per-line: 1;
-        installed_flow.max-children-per-line: 2;
+        installed_flow.max-children-per-line: 1;
         content_box.margin-start: 8;
         content_box.margin-end: 8;
       }
@@ -101,6 +103,7 @@ template $TavernInstalledPage: Adw.Bin {
 
                     Button update_all_button {
                       label: _("Update All");
+                      styles ["suggested-action"]
                     }
                   }
 

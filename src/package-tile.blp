@@ -150,6 +150,16 @@ template $TavernPackageTile: Adw.Bin {
         };
       }
 
+      /* Update available — blue suggested-action Update button */
+      StackPage {
+        name: "update";
+        child: Button update_button {
+          label: _("Update");
+
+          styles ["medium-pill", "suggested-action"]
+        };
+      }
+
       /* Task active — spinner + label inside a pill-shaped button */
       StackPage {
         name: "active";

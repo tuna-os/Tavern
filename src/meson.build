@@ -74,6 +74,7 @@ tavern_sources = [
   'brewfile_plan.py',
   'brewfile_document.py',
   'cache_policy.py',
+  'state_db.py',
   'catalog_policy.py',
   'catalog_store.py',
   'package.py',

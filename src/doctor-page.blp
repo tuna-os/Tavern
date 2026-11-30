@@ -50,7 +50,7 @@ template $TavernDoctorPage: Adw.Bin {
       }
 
       Label {
-        label: _("Check your Homebrew installation for common problems. This check does not run suggested fixes.");
+        label: _("Check your Homebrew installation for common problems. Tavern explains each issue and can automatically run safe fixes for you.");
         wrap: true;
         xalign: 0;
         styles ["dim-label"]
@@ -74,6 +74,11 @@ template $TavernDoctorPage: Adw.Bin {
 
     Separator {
       orientation: horizontal;
+    }
+
+    Adw.Banner fix_all_banner {
+      button-label: _("Fix Automatically");
+      revealed: false;
     }
 
     /* Main Two-Column View taking full height */

@@ -25,6 +25,7 @@ class TavernInstalledPage(Adw.Bin):
         'package-activated': (GObject.SignalFlags.RUN_LAST, None, (object,)),
         'install-requested': (GObject.SignalFlags.RUN_LAST, None, (object,)),
         'remove-requested':  (GObject.SignalFlags.RUN_LAST, None, (object,)),
+        'update-requested':  (GObject.SignalFlags.RUN_LAST, None, (object,)),
         'outdated-count-changed': (GObject.SignalFlags.RUN_LAST, None, (int,)),
     }
 
@@ -109,11 +110,13 @@ class TavernInstalledPage(Adw.Bin):
             return False
         return pkg.name in self._outdated_data or pkg.full_name in self._outdated_data
 
-    def _append_tile(self, flow, pkg):
+    def _append_tile(self, flow, pkg, outdated=False):
         tile = TavernPackageTile(package=pkg)
+        tile.set_outdated(outdated)
         tile.connect('activated', self._on_tile_clicked)
         tile.connect('install-requested', self._on_tile_install_requested)
         tile.connect('remove-requested', self._on_tile_remove_requested)
+        tile.connect('update-requested', self._on_tile_update_requested)
         self._load_tile_icon(tile, pkg)
         flow.append(tile)
 
@@ -163,10 +166,13 @@ class TavernInstalledPage(Adw.Bin):
         updates = [pkg for pkg in installed if self._is_outdated(pkg)]
         normal = [pkg for pkg in installed if not self._is_outdated(pkg)]
 
+        self.updates_flow.set_max_children_per_line(1 if len(updates) <= 1 else 2)
+        self.installed_flow.set_max_children_per_line(1 if len(normal) <= 1 else 2)
+
         for pkg in updates:
-            self._append_tile(self.updates_flow, pkg)
+            self._append_tile(self.updates_flow, pkg, outdated=True)
         for pkg in normal:
-            self._append_tile(self.installed_flow, pkg)
+            self._append_tile(self.installed_flow, pkg, outdated=False)
 
         self.updates_section.set_visible(bool(updates))
         if len(updates) == 1:
@@ -205,3 +211,8 @@ class TavernInstalledPage(Adw.Bin):
         pkg = tile.get_package()
         if pkg:
             self.emit('remove-requested', pkg)
+
+    def _on_tile_update_requested(self, tile):
+        pkg = tile.get_package()
+        if pkg:
+            self.emit('update-requested', pkg)

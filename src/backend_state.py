@@ -52,6 +52,12 @@ class StateMixin:
         except Exception as e:
             _log.error('Failed to list installed casks: %s', e)
 
+        if hasattr(self, '_state_db') and self._state_db is not None and (formulae or casks):
+            self._state_db.set('installed', {
+                'formulae': sorted(formulae),
+                'casks': sorted(casks),
+            })
+
         return formulae, casks
 
     def _check_outdated(self):
@@ -92,6 +98,12 @@ class StateMixin:
                 with self._outdated_lock:
                     self._outdated_formulae = outdated_f
                     self._outdated_casks = outdated_c
+
+                if hasattr(self, '_state_db') and self._state_db is not None:
+                    self._state_db.set('outdated', {
+                        'formulae': outdated_f,
+                        'casks': outdated_c,
+                    })
 
                 total = len(outdated_f) + len(outdated_c)
                 _log.info('Found %d outdated packages (formulae=%d, casks=%d)', 
@@ -159,6 +171,8 @@ class StateMixin:
                 _log.debug('brew list --pinned rc=%d: %s', result.returncode, result.stderr.strip())
             with self._pinned_lock:
                 self._pinned = pinned
+            if hasattr(self, '_state_db') and self._state_db is not None:
+                self._state_db.set('pinned', sorted(pinned))
             _log.info('Pinned formulae: %d', len(pinned))
             # Strip pinned packages from the outdated emission so the
             # Updates card doesn't keep nagging.

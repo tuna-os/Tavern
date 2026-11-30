@@ -49,6 +49,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.1.66" date="2026-11-30">
+      <description>
+        <p>Persist Homebrew catalog and diagnostic state in SQLite for instant startup, add Bazaar-style blue Update actions on outdated packages, and offer one-click automatic fixes in Brew Doctor.</p>
+      </description>
+    </release>
     <release version="0.1.65" date="2026-10-17">
       <description>
         <p>Prioritize system bins over Homebrew in PATH (Bluefin parity), and offer interactive Homebrew installation when missing.</p>
