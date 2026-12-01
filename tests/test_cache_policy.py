@@ -139,3 +139,35 @@ def test_numeric_cache_age_check_reports_literals_only():
         "load('e', max_age=cache_policy.CURATION_TTL)",
     ))
     assert list(_numeric_cache_ages(ast.parse(source))) == [1, 2]
+
+
+def test_clear_cache_keeps_open_state_db_usable(tmp_path):
+    from types import SimpleNamespace
+
+    from tavern.backend_cache import CacheMixin
+    from tavern.state_db import StateDB
+
+    db = StateDB(tmp_path / 'state.db')
+    db.set_blob('catalog_formulae', [{'name': 'wget'}])
+    host = SimpleNamespace(_cache_dir=str(tmp_path), _state_db=db)
+    (tmp_path / 'formulae.json').write_text('[]')
+
+    CacheMixin.clear_cache(host)
+
+    assert (tmp_path / 'state.db').exists()
+    assert not (tmp_path / 'formulae.json').exists()
+    assert db.get_blob('catalog_formulae', max_age=3600) == (None, True)
+    db.set_blob('catalog_casks', [{'name': 'x'}])
+    fresh = StateDB(tmp_path / 'state.db')
+    assert fresh.get_blob('catalog_casks')[0] == [{'name': 'x'}]
+    fresh.close()
+    db.close()
+
+
+def test_quota_never_evicts_state_db(tmp_path):
+    cache = CacheManager(tmp_path, max_bytes=10)
+    for name in ('state.db', 'state.db-wal', 'state.db-shm'):
+        (tmp_path / name).write_bytes(b'x' * 100)
+    cache.atomic_write_bytes(tmp_path / 'other.bin', b'y' * 100)
+    cache.enforce_quota()
+    assert all((tmp_path / n).exists() for n in ('state.db', 'state.db-wal', 'state.db-shm'))

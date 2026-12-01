@@ -1,0 +1,1 @@
+Clear Cache no longer deletes the open `state.db` under the running app: it empties the database through its own connection, so the catalog is refetched and later writes persist without a restart. Cache eviction also leaves the database alone.

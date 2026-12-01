@@ -238,4 +238,7 @@ class CacheMixin:
     def clear_cache(self):
         manager = cache_manager_for(self)
         manager.clear()
+        state_db = getattr(self, '_state_db', None)
+        if state_db is not None:
+            state_db.clear()
         manager._write_version_marker()
