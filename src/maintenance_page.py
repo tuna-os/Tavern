@@ -52,6 +52,8 @@ class MaintenancePage(Adw.NavigationPage):
         self.scan_button = Gtk.Button(label=_('Scan'), icon_name='security-high-symbolic', valign=Gtk.Align.CENTER)
         self.scan_button.add_css_class('suggested-action')
         self.scan_button.add_css_class('pill')
+        self.scan_button.set_tooltip_text(_('Scan Installed Packages'))
+        self.scan_button.update_property([Gtk.AccessibleProperty.LABEL], [_('Scan installed packages')])
         self.scan_button.connect('clicked', self._scan)
 
         self._security_output = ''
@@ -104,6 +106,7 @@ class MaintenancePage(Adw.NavigationPage):
                                           valign=Gtk.Align.CENTER)
         self.services_button.add_css_class('pill')
         self.services_button.set_tooltip_text(_('Refresh Services'))
+        self.services_button.update_property([Gtk.AccessibleProperty.LABEL], [_('Refresh services')])
         self.services_button.connect('clicked', self._load_services)
         services.set_header_suffix(self.services_button)
 
@@ -141,6 +144,8 @@ class MaintenancePage(Adw.NavigationPage):
             row.add_prefix(icon)
 
             button = Gtk.Button(label=btn_label, icon_name='system-search-symbolic', valign=Gtk.Align.CENTER)
+            button.set_tooltip_text(btn_label)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [btn_label])
             button.connect('clicked', lambda _b, cmd=command, label=title:
                            self._cleanup(cmd, label))
             row.add_suffix(button)
@@ -317,7 +322,7 @@ class MaintenancePage(Adw.NavigationPage):
                     row.add_prefix(icon)
 
                     pill = Gtk.Label(label=state)
-                    pill.add_css_class('pill')
+                    pill.add_css_class('status-pill')
                     pill.add_css_class('warning' if is_open else 'success')
                     pill.set_valign(Gtk.Align.CENTER)
                     row.add_suffix(pill)
@@ -394,7 +399,7 @@ class MaintenancePage(Adw.NavigationPage):
             row.add_prefix(icon)
 
             pill = Gtk.Label(label=status)
-            pill.add_css_class('pill')
+            pill.add_css_class('status-pill')
             if is_running:
                 pill.add_css_class('success')
             elif is_error:
@@ -417,6 +422,8 @@ class MaintenancePage(Adw.NavigationPage):
                 start_btn.add_css_class('suggested-action')
             start_btn.connect('clicked', lambda _b, name=service['name']:
                               self._service_action(name, 'start', _('Start')))
+            start_btn.set_tooltip_text(_('Start'))
+            start_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Start')])
             buttons.append(start_btn)
 
             stop_btn = Gtk.Button(label=_('Stop'), icon_name='media-playback-stop-symbolic')
@@ -424,11 +431,15 @@ class MaintenancePage(Adw.NavigationPage):
                 stop_btn.add_css_class('destructive-action')
             stop_btn.connect('clicked', lambda _b, name=service['name']:
                              self._service_action(name, 'stop', _('Stop')))
+            stop_btn.set_tooltip_text(_('Stop'))
+            stop_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Stop')])
             buttons.append(stop_btn)
 
             restart_btn = Gtk.Button(label=_('Restart'), icon_name='view-refresh-symbolic')
             restart_btn.connect('clicked', lambda _b, name=service['name']:
                                 self._service_action(name, 'restart', _('Restart')))
+            restart_btn.set_tooltip_text(_('Restart'))
+            restart_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Restart')])
             buttons.append(restart_btn)
 
             row.add_row(buttons)
