@@ -46,7 +46,7 @@ class UiMixin:
         self._update_progress(0.0)
         self._update_status(_("Scanning installed packages…"))
         state_db = getattr(self, '_state_db', None)
-        cached_installed, _ = state_db.get('installed') if state_db is not None else (None, True)
+        cached_installed, _stale = state_db.get('installed') if state_db is not None else (None, True)
         if isinstance(cached_installed, dict):
             self._installed_formulae = set(cached_installed.get('formulae', ()))
             self._installed_casks = set(cached_installed.get('casks', ()))
@@ -66,11 +66,11 @@ class UiMixin:
         self._update_progress(0.05)
 
         if state_db is not None:
-            cached_pinned, _ = state_db.get('pinned')
+            cached_pinned, _stale = state_db.get('pinned')
             if isinstance(cached_pinned, list):
                 with self._pinned_lock:
                     self._pinned = set(cached_pinned)
-            cached_outdated, _ = state_db.get('outdated')
+            cached_outdated, _stale = state_db.get('outdated')
             if isinstance(cached_outdated, dict):
                 outdated_f = dict(cached_outdated.get('formulae', {}))
                 outdated_c = dict(cached_outdated.get('casks', {}))
