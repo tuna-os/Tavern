@@ -31,12 +31,12 @@ Other documents give more data:
    └───┬───────────────┬───────────────┬───────────────┬───────────┘
        │               │               │               │
    subprocess        network        filesystem      GObject
-   (brew CLI)        (urllib)       (JSON cache)    properties
+   (brew CLI)        (urllib)       (JSON, SQLite)  properties
        │               │               │               │
        ▼               ▼               ▼               ▼
    local `brew`    formulae.brew.sh  $XDG_CACHE_HOME/  signals and
-                   Flathub, GitHub   tavern/*.json     GLib.idle_add
-                   curation feed
+                   Flathub, GitHub   tavern/*.json,    GLib.idle_add
+                   curation feed     tavern/state.db
 ```
 
 The backend is the only layer that runs `brew`, uses the network, or writes
@@ -174,8 +174,9 @@ The main thread of GTK draws the UI. Operations that block run on other
 threads.
 Each result goes back to the main thread through `GLib.idle_add`.
 
-- **Catalog load.** `load_all_async()` starts a thread. This thread reads the
-  installed packages and loads the cache. Then it gets new catalog data from
+- **Catalog load.** `load_all_async()` starts a thread. This thread shows the
+  installed packages from `state.db`, or gets them from `brew` on the first
+  start. Then it loads the cache. Then it gets new catalog data from
   the API, reads the taps, and makes the search index. It shows progress
   through `loading_progress` and `loading_status`.
 - **Search.** `search_async()` sends each query to a single-thread executor
@@ -224,10 +225,11 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `task_manager.py` | operations | `TaskManager`: install, remove, and upgrade. |
 | `brewfile_document.py` | model | `BrewfileDocument`: the path, text, and digest of a Brewfile. It lists other entry types for display and does not run the Ruby. |
 | `brewfile_plan.py` | policy | The plan for a Brewfile bulk operation. It removes the entries that Tavern did not find. |
-| `doctor.py` | policy | Makes a report from the `brew doctor` output. `DoctorService` keeps the last good report in memory for one hour. |
+| `doctor.py` | policy | Makes a report from the `brew doctor` output. `DoctorService` keeps the last good report for one hour, in memory and in `state.db`. |
 | `tap_metadata.py` | policy | Gets formula and cask data from the files of a local tap. |
 | `catalog_policy.py` | policy | Catalog validation and search rank. |
 | `cache_policy.py` | policy | Atomic JSON cache files, TTLs, and eviction. |
+| `state_db.py` | backend | `StateDB`: the SQLite file `state.db` in the cache directory. It keeps the catalogs, the installed, outdated, and pinned lists, and the last Doctor report between sessions. |
 | `brew_commands.py` | policy | Read-only `brew` subcommands. |
 | `brew_env.py` | platform | Flatpak and `brew` detection, PATH ordering policy (Bluefin parity), missing-Homebrew install commands, and `brew` subprocess construction. |
 | `search_provider.py` | integration | GNOME Shell search through D-Bus, from the cached `linux_packages.json`. |
