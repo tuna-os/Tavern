@@ -140,6 +140,18 @@ class StateDB:
         except sqlite3.Error as err:
             _log.warning('StateDB blob write failed for %s: %s', key, err)
 
+    def clear(self):
+        """Remove every cached row while keeping the connection and file."""
+        try:
+            with self._lock:
+                self._conn.execute('DELETE FROM state_cache')
+                self._conn.execute('DELETE FROM blob_cache')
+                self._conn.commit()
+                self._conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+                self._conn.execute('VACUUM')
+        except sqlite3.Error as err:
+            _log.warning('StateDB clear failed: %s', err)
+
     def close(self):
         """Close the underlying SQLite connection."""
         with self._lock:

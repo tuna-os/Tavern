@@ -20,6 +20,13 @@ POPULAR_TAPS_TTL = 24 * HOUR
 VERSION_HISTORY_TTL = 24 * HOUR
 
 
+# The open SQLite database (src/state_db.py) lives in the cache directory but is
+# owned by StateDB. Unlinking it under the live connection leaves the app
+# reading and writing a deleted inode, so clear() and eviction skip it; clear
+# its contents through StateDB.clear() instead.
+STATE_DB_FILES = frozenset({'state.db', 'state.db-wal', 'state.db-shm'})
+
+
 class CacheManager:
     """Own Tavern cache writes, accounting, eviction, and safe clearing."""
 
@@ -90,6 +97,9 @@ class CacheManager:
                 pass
             return None, True
 
+    def _is_state_db(self, path):
+        return path.parent == self.root and path.name in STATE_DB_FILES
+
     def files(self):
         return [path for path in self.root.rglob('*') if path.is_file()]
 
@@ -112,7 +122,7 @@ class CacheManager:
             except OSError:
                 continue
             total += stat.st_size
-            if path.resolve() not in protected:
+            if path.resolve() not in protected and not self._is_state_db(path):
                 files.append((stat.st_atime, stat.st_mtime, stat.st_size, path))
         for _atime, _mtime, size, path in sorted(files):
             if total <= self.max_bytes:
@@ -129,6 +139,8 @@ class CacheManager:
             return
         for path in sorted(self.root.rglob('*'), reverse=True):
             safe = self._safe_path(path)
+            if self._is_state_db(safe):
+                continue
             try:
                 if safe.is_file() or safe.is_symlink():
                     safe.unlink()
