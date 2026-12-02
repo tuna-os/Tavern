@@ -16,11 +16,11 @@ template $TavernPackageTile: Adw.Bin {
     margin-bottom: 12;
     valign: center;
 
-    /* Icon */
+    /* Icon (48px art, flush, no extra margin; keeps the tile's
+       minimum width under the 344px available at the 360sp breakpoint) */
     Box {
       valign: center;
-      width-request: 64;
-      margin-start: 8;
+      width-request: 48;
 
       Image package_icon {
         pixel-size: 48;
@@ -126,7 +126,6 @@ template $TavernPackageTile: Adw.Bin {
     /* Right-side action stack */
     Stack action_stack {
       valign: center;
-      margin-end: 4;
       transition-type: crossfade;
       transition-duration: 150;
 

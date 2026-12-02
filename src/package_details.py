@@ -1,6 +1,8 @@
 # package_details.py - Package info + install/remove dialog
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -20,6 +22,8 @@ from .asset_loader import AssetLoaderController
 from .external_links import open_web_link
 from .readme_renderer import ReadmeRenderer, is_external_link_allowed
 from .task_binding import PackageTaskBinder
+
+_ = gettext.gettext
 
 
 _log = get_logger('package_details')
@@ -143,7 +147,7 @@ class TavernPackageDetails(Adw.NavigationPage):
             self.detail_display_name.set_visible(True)
 
         if getattr(package, 'is_font', False):
-            self.detail_type_badge.set_label('font')
+            self.detail_type_badge.set_label(_('font'))
             self.detail_type_badge.add_css_class('font-badge')
             self._build_font_preview(package)
         else:
@@ -179,7 +183,7 @@ class TavernPackageDetails(Adw.NavigationPage):
                 is_external_link_allowed(package.homepage))
         else:
             self.homepage_row.set_sensitive(False)
-            self.homepage_label.set_label('Not available')
+            self.homepage_label.set_label(_('Not available'))
             _log.debug('No homepage for %s', package.name)
 
         # Show the installs row initially with the spinner active

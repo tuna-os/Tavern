@@ -87,16 +87,16 @@ template $TavernStatsDialog: Adw.Dialog {
           orientation: vertical;
           spacing: 12;
           styles ["card"]
-          margin-top: 16;
-          margin-bottom: 16;
-          margin-start: 16;
-          margin-end: 16;
+          margin-top: 18;
+          margin-bottom: 18;
+          margin-start: 18;
+          margin-end: 18;
 
           /* 30d Bar */
           Box {
             orientation: horizontal;
             spacing: 8;
-            Label { label: "30d"; width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
+            Label { label: _("30d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
             Box {
               hexpand: true;
               valign: center;
@@ -111,7 +111,7 @@ template $TavernStatsDialog: Adw.Dialog {
           Box {
             orientation: horizontal;
             spacing: 8;
-            Label { label: "90d"; width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
+            Label { label: _("90d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
             Box {
               hexpand: true;
               valign: center;
@@ -126,7 +126,7 @@ template $TavernStatsDialog: Adw.Dialog {
           Box {
             orientation: horizontal;
             spacing: 8;
-            Label { label: "365d"; width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
+            Label { label: _("365d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
             Box {
               hexpand: true;
               valign: center;

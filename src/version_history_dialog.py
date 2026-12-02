@@ -148,7 +148,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         spinner.start()
         spinner_box.append(spinner)
 
-        loading_label = Gtk.Label(label='Fetching version history…')
+        loading_label = Gtk.Label(label=_('Fetching version history…'))
         loading_label.add_css_class('dim-label')
         spinner_box.append(loading_label)
 
@@ -257,7 +257,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         error_icon.set_icon_size(Gtk.IconSize.LARGE)
         error_box.append(error_icon)
 
-        error_label = Gtk.Label(label='Failed to load version history')
+        error_label = Gtk.Label(label=_('Failed to load version history'))
         error_label.add_css_class('title-3')
         error_box.append(error_label)
 

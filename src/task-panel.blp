@@ -29,8 +29,11 @@ template $TavernTaskPanel: Adw.Dialog {
 
         child: Adw.StatusPage {
           icon-name: "folder-download-symbolic";
+
           title: _("No Tasks");
           description: _("Install, remove or upgrade packages and their progress will appear here.");
+
+          styles ["compact"]
         };
       }
 
