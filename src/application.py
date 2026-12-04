@@ -86,21 +86,17 @@ class TavernApplication(Adw.Application):
 
     def _refresh_cache_thread(self):
         _log.debug('Background cache refresh check started')
-        cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
-        cache_path = os.path.join(cache_dir, 'formulae.json')
-        
         # Skip the refresh while the catalog is newer than the background age.
-        # refresh_cache_files() checks the same age again under its lock.
-        needs_refresh = True
-        if os.path.exists(cache_path):
-            try:
-                age = GLib.get_real_time() / 1e6 - os.path.getmtime(cache_path)
-                if age < CATALOG_BACKGROUND_REFRESH_AGE:
-                     needs_refresh = False
-                     _log.debug('Cache is fresh (age=%.0fs), skipping background refresh', age)
-            except Exception as e:
-                _log.warning('Failed to check cache age: %s', e)
-        
+        # The backend owns the catalog clock; refresh_cache_files() asks it
+        # again under its lock.
+        try:
+            needs_refresh = self.get_backend().catalog_is_stale()
+        except Exception as e:
+            _log.warning('Failed to check cache age: %s', e)
+            needs_refresh = True
+        if not needs_refresh:
+            _log.debug('Cache is fresh, skipping background refresh')
+
         if needs_refresh:
             _log.info('Cache is stale, performing background refresh of Homebrew metadata...')
             try:
