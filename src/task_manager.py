@@ -336,22 +336,19 @@ class TaskManager(GObject.Object):
 
         GLib.idle_add(task._set_running)
 
-        args = list(task.command) if task.command is not None else [task.operation]
-        if task.command is not None:
-            pass
-        elif len(task.packages) > 1:
-            args.extend(package.full_name or package.name for package in task.packages)
-        elif task.qualified_install_name:
-            # Fully-qualified name already encodes the tap; no --cask/--formula needed
-            args.append(task.qualified_install_name)
-        else:
-            if task.package.pkg_type == 'cask':
-                args.append('--cask')
-            args.append(task.package.name)
-        cmd = build_command(args)
-        _log.info('Running brew command: %s', ' '.join(cmd))
-
         try:
+            if task.command is not None:
+                args = list(task.command)
+            else:
+                from .brew_commands import operation_args
+                names = [package.full_name or package.name for package in task.packages]
+                if len(names) <= 1:
+                    names = [task.package.name]
+                args = operation_args(
+                    task.operation, names, cask=task.package.pkg_type == 'cask',
+                    qualified=task.qualified_install_name)
+            cmd = build_command(args)
+            _log.info('Running brew command: %s', ' '.join(cmd))
             if task.preflight is not None:
                 task.preflight()
             from .brew_env import command_env

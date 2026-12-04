@@ -16,6 +16,7 @@ import threading
 from gi.repository import GLib
 
 from .logging_util import get_logger, log_timing
+from .brew_commands import pin_args
 from .brew_env import build_command as _brew_cmd
 
 _log = get_logger('backend_state')
@@ -214,9 +215,9 @@ class StateMixin:
             if callback:
                 GLib.idle_add(callback, False, 'Pinning only applies to formulae and casks')
             return
-        cmd = _brew_cmd([operation, package.name])
-        _log.info('_run_pin_operation: %s', ' '.join(cmd))
         try:
+            cmd = _brew_cmd(pin_args(operation, package.name))
+            _log.info('_run_pin_operation: %s', ' '.join(cmd))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()

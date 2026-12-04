@@ -41,6 +41,42 @@ def validate_name(name):
     return name
 
 
+def tap_args(operation, tap_name):
+    """``brew tap`` / ``brew untap`` argv tail; the tap name is checked first."""
+    return (operation, validate_name(tap_name))
+
+
+def trust_args(operation, tap_name):
+    """``brew trust --tap`` / ``brew untrust --tap`` argv tail."""
+    return (operation, '--tap', validate_name(tap_name))
+
+
+def tap_info_args(tap_name):
+    return ('tap-info', '--json=v1', validate_name(tap_name))
+
+
+def pin_args(operation, name):
+    """``brew pin`` / ``brew unpin`` argv tail."""
+    if operation not in ('pin', 'unpin'):
+        raise ValueError('Invalid pin operation')
+    return (operation, validate_name(name))
+
+
+def info_args(pkg_type, name):
+    """``brew info --json=v2`` argv tail for one formula or cask."""
+    return ('info', '--json=v2', '--formula' if pkg_type == 'formula' else '--cask',
+            validate_name(name))
+
+
+def operation_args(operation, names, *, cask=False, qualified=None):
+    """argv tail of a queued package operation. Every name is checked."""
+    if len(names) > 1:
+        return [operation, *(validate_name(name) for name in names)]
+    if qualified:
+        return [operation, validate_name(qualified)]
+    return [operation, *(['--cask'] if cask else []), validate_name(names[0])]
+
+
 def version_install_args(formula, version):
     validate_name(formula)
     if not re.fullmatch(r'[0-9][A-Za-z0-9.+_-]*', version):

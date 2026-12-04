@@ -653,8 +653,8 @@ class TavernWindow(Adw.ApplicationWindow):
 
         def _on_response(_d, response_id):
             if response_id == 'install' and terminal:
-                term_argv = build_terminal_install_argv(terminal, cmd)
                 try:
+                    term_argv = build_terminal_install_argv(terminal, cmd)
                     subprocess.Popen(term_argv)
                     self.toast_overlay.add_toast(
                         Adw.Toast.new(_('Launched installer in terminal'))

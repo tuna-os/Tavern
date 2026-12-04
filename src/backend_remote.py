@@ -24,6 +24,7 @@ from .cache_policy import ANALYTICS_TTL, CURATION_TTL, VERSION_HISTORY_TTL
 from .logging_util import get_logger, log_timing
 from .brew_commands import validate_name
 from .external_links import is_flatpak_app_id
+from .brew_commands import info_args
 from .brew_env import build_command as _brew_cmd
 
 _ = gettext.gettext
@@ -389,9 +390,8 @@ class RemoteMixin:
         # Fallback to brew info command (for custom taps)
         try:
             _log.info('Using brew info for %s', name)
-            cmd_type = '--formula' if pkg_type == 'formula' else '--cask'
             result = subprocess.run(
-                _brew_cmd(['info', '--json=v2', cmd_type, name]),
+                _brew_cmd(info_args(pkg_type, name)),
                 capture_output=True,
                 text=True,
                 timeout=10
