@@ -14,6 +14,7 @@ from .cache_policy import POPULAR_TAPS_TTL
 from .logging_util import get_logger, log_timing
 from .package import Package
 from .tap_metadata import parse_cask_file, parse_formula_file
+from .brew_commands import tap_args, tap_info_args, trust_args
 from .brew_env import build_command as _brew_cmd
 
 _log = get_logger('taps')
@@ -25,6 +26,12 @@ GITHUB_TAP_SEARCH_URL = (
 
 # Core taps served by the public API — never need to appear in the "Add" list
 _CORE_TAPS = frozenset({'homebrew/core', 'homebrew/cask'})
+
+
+def git_tap_args(path, *args):
+    """``git -C <path> ...`` for a tap checkout. The path is made absolute, so a
+    leading '-' or '@' in it cannot be read as an option."""
+    return ['git', '-C', os.path.abspath(str(path)), *args]
 
 
 def _read_trusted_taps(timeout):
@@ -305,7 +312,7 @@ class TapsMixin:
     def _trust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                _brew_cmd(['trust', '--tap', tap_name]),
+                _brew_cmd(trust_args('trust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -330,7 +337,7 @@ class TapsMixin:
     def _untrust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                _brew_cmd(['untrust', '--tap', tap_name]),
+                _brew_cmd(trust_args('untrust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -360,7 +367,7 @@ class TapsMixin:
             # Prefer brew tap-info for installed taps (gives per-tap detail)
             try:
                 result = subprocess.run(
-                    _brew_cmd(['tap-info', '--json=v1', tap_name]),
+                    _brew_cmd(tap_info_args(tap_name)),
                     capture_output=True, text=True, timeout=10,
                 )
                 if result.returncode == 0:
@@ -397,9 +404,9 @@ class TapsMixin:
         thread.start()
 
     def _run_tap_operation(self, operation, tap_name, callback=None):
-        cmd = _brew_cmd([operation, tap_name])
         _log.info('_run_tap_operation: %s %s', operation, tap_name)
         try:
+            cmd = _brew_cmd(tap_args(operation, tap_name))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()
@@ -433,19 +440,19 @@ class TapsMixin:
         meta = {}
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'config', '--get', 'remote.origin.url'],
+                git_tap_args(path, 'config', '--get', 'remote.origin.url'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['remote_url'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'rev-parse', '--short', 'HEAD'],
+                git_tap_args(path, 'rev-parse', '--short', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['head_rev'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'log', '-1', '--format=%cI', 'HEAD'],
+                git_tap_args(path, 'log', '-1', '--format=%cI', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
@@ -475,7 +482,7 @@ class TapsMixin:
             return
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'pull', '--ff-only'],
+                git_tap_args(path, 'pull', '--ff-only'),
                 capture_output=True, text=True, timeout=120,
             )
             success = r.returncode == 0
