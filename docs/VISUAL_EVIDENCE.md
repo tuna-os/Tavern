@@ -62,7 +62,7 @@ desktops, other architectures.
 
 Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 (`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
-`no_homebrew_message`) to that path. Unset, nothing is written. The readback
+`no_homebrew_message`) to that path. If you leave it unset, the window writes nothing. The readback
 never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
 catalog in the app yet, so it cannot pass. Workflow wiring of the two lanes is
 not part of this change.
