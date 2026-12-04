@@ -602,6 +602,13 @@ class TavernWindow(Adw.ApplicationWindow):
         self._settings.set_int('window-height', h)
         self._settings.set_boolean('window-maximized', self.is_maximized())
 
+    def _visible_screen_name(self):
+        """Name of the page the window shows now, or None if unreadable."""
+        outer = self.content_stack.get_visible_child_name()
+        if outer != 'main':
+            return outer
+        return self.main_stack.get_visible_child_name() or outer
+
     def _update_brew_missing_banner(self):
         from .brew_env import should_offer_homebrew_install
         missing = should_offer_homebrew_install()
@@ -614,7 +621,7 @@ class TavernWindow(Adw.ApplicationWindow):
                 not missing,
                 self.brew_missing_banner.get_revealed(),
                 self.brew_missing_banner.get_title(),
-                'main',
+                self._visible_screen_name(),
             )
         return missing
 

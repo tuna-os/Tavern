@@ -33,3 +33,13 @@ def test_hidden_banner_is_not_a_message(monkeypatch, tmp_path):
 def test_unwritable_path_returns_none(monkeypatch, tmp_path):
     monkeypatch.setenv(ENV_VAR, str(tmp_path / 'nope' / 'state.json'))
     assert write_visual_state('a', False, True, 't', 'main') is None
+
+
+def test_screen_is_recorded_as_given_and_omitted_when_unknown(tmp_path, monkeypatch):
+    import json
+    out = tmp_path / 's.json'
+    monkeypatch.setenv(ENV_VAR, str(out))
+    write_visual_state('a', True, False, 't', 'taps')
+    assert json.loads(out.read_text())['screen'] == 'taps'
+    write_visual_state('a', True, False, 't', None)
+    assert 'screen' not in json.loads(out.read_text())

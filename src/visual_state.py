@@ -24,11 +24,12 @@ def write_visual_state(app_id, brew_available, banner_revealed,
     state = {
         'readback': True,
         'window_owner': app_id,
-        'screen': screen,
         'brew_available': bool(brew_available),
         'brew_missing_banner_revealed': bool(banner_revealed),
         'no_homebrew_message': bool(banner_revealed and banner_title),
     }
+    if screen:
+        state['screen'] = screen
     tmp = f'{path}.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8') as fh:
