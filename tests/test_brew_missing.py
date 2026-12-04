@@ -146,10 +146,16 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: False)
@@ -164,10 +170,16 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: True)
