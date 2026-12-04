@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import gettext
-import os
 import threading
 import gi
 
@@ -11,7 +10,6 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk
 from .window import TavernWindow
-from .cache_policy import CATALOG_BACKGROUND_REFRESH_AGE
 from .logging_util import get_logger
 
 _ = gettext.gettext
