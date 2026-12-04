@@ -607,6 +607,15 @@ class TavernWindow(Adw.ApplicationWindow):
         missing = should_offer_homebrew_install()
         if hasattr(self, 'brew_missing_banner') and self.brew_missing_banner is not None:
             self.brew_missing_banner.set_revealed(missing)
+            from .visual_state import write_visual_state
+            app = self.get_application()
+            write_visual_state(
+                app.get_application_id() if app else None,
+                not missing,
+                self.brew_missing_banner.get_revealed(),
+                self.brew_missing_banner.get_title(),
+                'main',
+            )
         return missing
 
     def _on_install_homebrew_clicked(self, _banner):
