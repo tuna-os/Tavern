@@ -1,7 +1,7 @@
 name: Screenshots
 
 # Photographs the app as it actually ships: installs the published Flatpak
-# from the tuna-os remote and captures that. No build, and the image shows the
+# from FlatPark and captures that. No build, and the image shows the
 # artifact users install, so a packaging regression surfaces as a broken
 # screenshot rather than only as a bug report.
 on:
@@ -36,12 +36,13 @@ jobs:
       - name: Install the published app
         run: |
           # Flathub too: the app's runtime (org.gnome.Platform) lives there,
-          # and the tuna-os remote carries only the apps.
+          # and FlatPark carries only the apps. TunaOS does not use the old
+          # tuna-os remote (tunaos.org/flatpak).
           flatpak remote-add --user --if-not-exists \
             flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak remote-add --user --if-not-exists \
-            tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-          flatpak install --user -y tuna-os org.tunaos.tavern
+            flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+          flatpak install --user -y flatpark org.tunaos.tavern
           flatpak info --user org.tunaos.tavern
 
       - uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
