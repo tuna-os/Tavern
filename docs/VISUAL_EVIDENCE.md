@@ -7,7 +7,7 @@ Screenshots only count when they say which artifact and scenario they show.
 
 | Lane | What is photographed | Source binding |
 |---|---|---|
-| `published-artifact` | The published `org.tunaos.tavern` Flatpak from the tuna-os remote | always `unknown`; never inferred from the checked-out PR |
+| `published-artifact` | The published `org.tunaos.tavern` Flatpak from FlatPark | always `unknown`; never inferred from the checked-out PR |
 | `candidate-build` | A bundle built from the checked-out commit and installed from that bundle | `bundle-built-from-commit`, with bundle SHA-256 and commit |
 
 A good published screenshot never qualifies a candidate. Each lane reports
