@@ -57,3 +57,58 @@ def test_clear_cache_on_empty_cache_is_idempotent(tmp_path):
     host.clear_cache()
     host.clear_cache()
     assert [p.name for p in tmp_path.iterdir()] == ["CACHE_VERSION"]
+
+
+class DBHarness(CacheHarness):
+    def __init__(self, cache_dir):
+        super().__init__(cache_dir)
+        from tavern.cache_policy import cache_manager_for
+        from tavern.state_db import StateDB
+        cache_manager_for(self)  # write CACHE_VERSION before any fixture file
+        self._state_db = StateDB(str(cache_dir) + "/state.db")
+
+
+def _age_file(path, hours):
+    import os
+    import time
+    old = time.time() - hours * 3600
+    os.utime(path, (old, old))
+
+
+def test_backfilled_blob_keeps_source_file_age(tmp_path):
+    import json
+    host = DBHarness(tmp_path)
+    (tmp_path / "formulae.json").write_text(json.dumps([{"name": "git"}]))
+    _age_file(tmp_path / "formulae.json", 10)
+
+    data, stale = host._load_cached("formulae", max_age=12 * 3600)
+    assert data == [{"name": "git"}] and not stale
+    assert host.catalog_age("formulae") > 9.9 * 3600
+    _, stale = host._load_cached("formulae", max_age=4 * 3600)
+    assert stale
+
+
+def test_precheck_and_refresh_agree_with_only_one_store(tmp_path):
+    host = DBHarness(tmp_path)
+    (tmp_path / "formulae.json").write_text("[]")
+    _age_file(tmp_path / "formulae.json", 10)
+    assert host.catalog_is_stale()  # JSON only, 10h old
+
+    host._load_cached("formulae")  # back-fill; same answer afterwards
+    assert host.catalog_is_stale()
+
+    (tmp_path / "formulae.json").unlink()  # blob only
+    assert host.catalog_is_stale()
+
+    host._save_cache("formulae", [{"name": "git"}])
+    assert not host.catalog_is_stale()
+    host._state_db.clear()
+    (tmp_path / "formulae.json").unlink()
+    assert host.catalog_age("formulae") is None and host.catalog_is_stale()
+
+
+def test_schema_bump_flags_reset_for_state_db(tmp_path):
+    CacheManager(tmp_path)
+    assert not CacheManager(tmp_path).schema_reset
+    (tmp_path / "CACHE_VERSION").write_text("0\n")
+    assert CacheManager(tmp_path).schema_reset
