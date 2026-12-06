@@ -1,0 +1,40 @@
+# visual_state.py
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Opt-in app-state readback for visual evidence (#315).
+
+When ``TAVERN_VISUAL_STATE_FILE`` names a path, the window writes what it
+actually shows to that file, so the acceptance verifier can check app state
+rather than window visibility. Unset, this module does nothing. Nothing is
+synthesized: a value we cannot read is left out, and the verifier fails on
+the missing key.
+"""
+
+import json
+import os
+
+ENV_VAR = 'TAVERN_VISUAL_STATE_FILE'
+
+
+def write_visual_state(app_id, brew_available, banner_revealed,
+                       banner_title, screen):
+    """Write the readback atomically. Returns the path, or None if disabled."""
+    path = os.environ.get(ENV_VAR)
+    if not path:
+        return None
+    state = {
+        'readback': True,
+        'window_owner': app_id,
+        'brew_available': bool(brew_available),
+        'brew_missing_banner_revealed': bool(banner_revealed),
+        'no_homebrew_message': bool(banner_revealed and banner_title),
+    }
+    if screen:
+        state['screen'] = screen
+    tmp = f'{path}.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(state, fh, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        return None
+    return path
