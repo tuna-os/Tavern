@@ -21,6 +21,15 @@ from urllib.error import URLError
 from gi.repository import GLib
 
 from .cache_policy import ANALYTICS_TTL, CURATION_TTL, VERSION_HISTORY_TTL
+from .catalog_policy import (
+    ANALYTICS_ON_REQUEST_API,
+    CASK_API,
+    CASK_DETAIL_API,
+    CURATION_API,
+    FLATHUB_APPSTREAM_API,
+    FORMULA_API,
+    FORMULA_DETAIL_API,
+)
 from .logging_util import get_logger, log_timing
 from .brew_commands import validate_name
 from .external_links import is_flatpak_app_id
@@ -30,16 +39,6 @@ from .brew_env import build_command as _brew_cmd
 _ = gettext.gettext
 
 _log = get_logger('backend_remote')
-
-
-# Homebrew API endpoints
-FORMULA_API = 'https://formulae.brew.sh/api/formula.json'
-CASK_API = 'https://formulae.brew.sh/api/cask.json'
-FORMULA_DETAIL_API = 'https://formulae.brew.sh/api/formula/{}.json'
-CASK_DETAIL_API = 'https://formulae.brew.sh/api/cask/{}.json'
-ANALYTICS_ON_REQUEST_API = 'https://formulae.brew.sh/api/analytics/install-on-request/{}.json'
-FLATHUB_APPSTREAM_API = 'https://flathub.org/api/v2/appstream/{}'
-CURATION_API = 'https://raw.githubusercontent.com/tuna-os/Tavern/main/data/curation.json'
 
 
 class RemoteMixin:

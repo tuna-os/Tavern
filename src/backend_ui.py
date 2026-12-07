@@ -19,7 +19,7 @@ _ = gettext.gettext
 from .cache_policy import CATALOG_TTL
 from .logging_util import get_logger, log_timing
 from .package import Package
-from .backend_remote import FORMULA_API, CASK_API
+from .catalog_policy import FORMULA_API, CASK_API
 
 _log = get_logger('backend_ui')
 
