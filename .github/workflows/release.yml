@@ -171,7 +171,7 @@ jobs:
           subject-checksums: dist/SHA256SUMS
           sbom-path: dist/Tavern.spdx.json
       - name: Publish one release
-        uses: softprops/action-gh-release@v3.0.4  # zizmor: ignore[superfluous-actions] replacing action-gh-release with gh would change how the release is made
+        uses: softprops/action-gh-release@v3.0.5  # zizmor: ignore[superfluous-actions] replacing action-gh-release with gh would change how the release is made
         with:
           files: dist/*
           generate_release_notes: true
