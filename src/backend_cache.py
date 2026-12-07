@@ -17,7 +17,7 @@ import threading
 
 from gi.repository import GLib
 
-from .backend_remote import FORMULA_API, CASK_API
+from .catalog_policy import FORMULA_API, CASK_API
 from .logging_util import get_logger, log_timing
 from .package import Package
 from .cache_policy import CATALOG_BACKGROUND_REFRESH_AGE, cache_manager_for

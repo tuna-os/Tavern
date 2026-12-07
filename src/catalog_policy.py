@@ -6,6 +6,17 @@ from datetime import date, datetime, timezone
 from urllib.parse import urlparse
 
 
+# Catalog endpoint URLs. Owned here (not by a backend mixin) so backend
+# leaves share one policy module instead of importing a sibling leaf.
+FORMULA_API = 'https://formulae.brew.sh/api/formula.json'
+CASK_API = 'https://formulae.brew.sh/api/cask.json'
+FORMULA_DETAIL_API = 'https://formulae.brew.sh/api/formula/{}.json'
+CASK_DETAIL_API = 'https://formulae.brew.sh/api/cask/{}.json'
+ANALYTICS_ON_REQUEST_API = 'https://formulae.brew.sh/api/analytics/install-on-request/{}.json'
+FLATHUB_APPSTREAM_API = 'https://flathub.org/api/v2/appstream/{}'
+CURATION_API = 'https://raw.githubusercontent.com/tuna-os/Tavern/main/data/curation.json'
+
+
 DEFAULT_CURATION = {
     'schema_version': 1,
     'sections': [

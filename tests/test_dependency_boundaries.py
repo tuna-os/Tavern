@@ -34,6 +34,27 @@ def test_backend_leaves_do_not_import_composition_root():
     assert not violations, 'backend leaf imports composition root: ' + ', '.join(violations)
 
 
+def test_backend_leaves_do_not_import_sibling_leaves():
+    source_dir = Path(__file__).parents[1] / 'src'
+    leaf_modules = {name[:-3] for name in BACKEND_LEAVES}
+    violations = []
+
+    for filename in BACKEND_LEAVES:
+        tree = ast.parse((source_dir / filename).read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                short = node.module.rsplit('.', 1)[-1]
+                if node.level and short in leaf_modules and short != filename[:-3]:
+                    violations.append(f'{filename}:{node.lineno}')
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    short = alias.name.rsplit('.', 1)[-1]
+                    if short in leaf_modules:
+                        violations.append(f'{filename}:{node.lineno}')
+
+    assert not violations, 'backend leaf imports sibling leaf: ' + ', '.join(violations)
+
+
 # docs/ARCHITECTURE.md: the backend is the only layer that uses the network.
 # A module that imports Gtk or Adw is a UI module and must not open sockets or
 # HTTP connections itself; it calls a backend method instead.
