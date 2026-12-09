@@ -34,12 +34,14 @@ Thus a security fix on `main` is not in the FlatPark package before that release
 
 The old `tuna-os` remote still follows tested `main` commits through `prod`.
 That channel can contain changes beyond the latest numbered release.
+
 A second job also writes that channel. The daily `Build Flatpaks` workflow in
 `tuna-os/docs` (`.github/workflows/build-flatpaks.yml`) builds Tavern `main`
 and pushes `ghcr.io/tuna-os/tavern:latest`. It does not go through `prod`.
 Thus `latest` can be newer than `prod`, and `latest` and `latest-x86_64` can
 be different images. The subject label of that image names a `tuna-os/docs`
 commit, not a Tavern commit.
+
 Record channel versions and install results in #104 before you claim parity.
 Tags without a GitHub Release are historical source markers, not published
 releases. Do not delete or repoint them.
