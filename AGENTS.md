@@ -87,3 +87,10 @@ build.
 There are no local index writers. Change the shared implementation for index
 fixes. `prod` must remain an ancestor of `main` so promotion can fast-forward.
 Preserve production-only commits by a merge into `main`; never force-push prod.
+
+A second job publishes the same package. The daily `Build Flatpaks` workflow
+in `tuna-os/docs` (`.github/workflows/build-flatpaks.yml`, 06:00 UTC) checks
+out Tavern `main`, builds it, and pushes `ghcr.io/tuna-os/tavern:latest`.
+Its `Deploy Flatpak Index` job then updates the index of the old `tuna-os`
+remote. That job does not go through `prod`. The `org.flatpak.subject` label
+of its image names a `tuna-os/docs` commit, not a Tavern commit.
