@@ -31,6 +31,7 @@ The recommended Flatpak is the FlatPark package.
 It installs the AppImage of one numbered release.
 A change on `main` goes to FlatPark users only with the next release.
 Thus a security fix on `main` is not in the FlatPark package before that release.
+
 The old `tuna-os` remote still follows tested `main` commits through `prod`.
 That channel can contain changes beyond the latest numbered release.
 Record channel versions and install results in #104 before you claim parity.
