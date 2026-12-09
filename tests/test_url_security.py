@@ -177,3 +177,112 @@ class TestBuildSafeOpener:
         with pytest.raises(ValueError, match='blocked unsafe redirect'):
             handler.redirect_request(Request('https://github.com/a'), None, 302, '', {},
                                      'https://user@github.com/b')
+
+
+class TestEmptyHost:
+    def test_url_without_a_hostname_is_rejected(self):
+        assert us.validate_media_url_and_ip('https:///a.png') == (False, None)
+
+
+class TestPinnedTunnel:
+    """CONNECT through a proxy must name the approved IP, never the hostname."""
+
+    def test_connect_target_is_the_pinned_ipv4_and_caller_host_header_is_dropped(self):
+        conn = us.PinnedHTTPSConnection('host.example', 443, pinned_ip='93.184.216.34')
+        conn.set_tunnel('host.example', 443, {'Host': 'evil.example', 'X-Test': '1'})
+        assert conn._tunnel_host == '93.184.216.34'
+        assert conn._tls_tunnel_host == 'host.example'
+        assert conn._tunnel_headers == {'X-Test': '1', 'Host': '93.184.216.34:443'}
+
+    def test_ipv6_pin_is_bracketed_in_the_host_header(self):
+        conn = us.PinnedHTTPSConnection('host.example', 443, pinned_ip='2606:2800:220:1::1')
+        conn.set_tunnel('host.example', 443)
+        assert conn._tunnel_headers['Host'] == '[2606:2800:220:1::1]:443'
+
+    def test_without_a_pin_the_tunnel_targets_the_hostname(self):
+        conn = us.PinnedHTTPSConnection('host.example', 443)
+        conn.set_tunnel('host.example', 443)
+        assert conn._tunnel_host == 'host.example'
+        assert conn._tunnel_headers == {'Host': 'host.example:443'}
+
+
+class TestPinnedConnect:
+    class Sock:
+        def setsockopt(self, *args):
+            pass
+
+    class Context:
+        def __init__(self):
+            self.server_hostnames = []
+
+        def wrap_socket(self, sock, server_hostname):
+            self.server_hostnames.append(server_hostname)
+            return sock
+
+    def _conn(self, pinned_ip):
+        conn = us.PinnedHTTPSConnection('host.example', 443, pinned_ip=pinned_ip)
+        conn.dialled = []
+        conn._create_connection = lambda addr, *a, **k: (conn.dialled.append(addr), self.Sock())[1]
+        conn._context = self.Context()
+        return conn
+
+    def test_direct_connection_dials_the_pin_but_verifies_the_hostname(self):
+        conn = self._conn('93.184.216.34')
+        conn.connect()
+        assert conn.dialled == [('93.184.216.34', 443)]
+        assert conn._context.server_hostnames == ['host.example']
+
+    def test_without_a_pin_the_hostname_is_dialled(self):
+        conn = self._conn(None)
+        conn.connect()
+        assert conn.dialled == [('host.example', 443)]
+
+    def test_proxy_connection_dials_the_proxy_and_verifies_the_origin_host(self):
+        conn = us.PinnedHTTPSConnection('proxy.example', 3128, pinned_ip='93.184.216.34')
+        conn.set_tunnel('host.example', 443)
+        conn.dialled = []
+        conn._create_connection = lambda addr, *a, **k: (conn.dialled.append(addr), self.Sock())[1]
+        conn._context = self.Context()
+        tunnelled = []
+        conn._tunnel = lambda: tunnelled.append(True)
+        conn.connect()
+        assert conn.dialled == [('proxy.example', 3128)]
+        assert tunnelled == [True]
+        assert conn._context.server_hostnames == ['host.example']
+
+
+class TestPinnedHandlers:
+    def test_https_open_hands_the_request_pin_to_the_connection(self):
+        from urllib.request import Request
+        handler = us.PinnedHTTPSHandler()
+        seen = {}
+
+        def do_open(factory, req, context=None):
+            seen['conn'] = factory('host.example', timeout=5)
+            return 'response'
+
+        handler.do_open = do_open
+        req = Request('https://host.example/a.png')
+        req._pinned_ip = '93.184.216.34'
+        assert handler.https_open(req) == 'response'
+        assert isinstance(seen['conn'], us.PinnedHTTPSConnection)
+        assert seen['conn']._pinned_ip == '93.184.216.34'
+
+    def test_request_without_a_pin_connects_unpinned(self):
+        from urllib.request import Request
+        handler = us.PinnedHTTPSHandler()
+        seen = {}
+        handler.do_open = lambda factory, req, context=None: seen.setdefault(
+            'conn', factory('host.example'))
+        handler.https_open(Request('https://host.example/a.png'))
+        assert seen['conn']._pinned_ip is None
+
+    def test_safe_redirect_carries_the_new_targets_pin(self, monkeypatch):
+        from urllib.request import Request
+        monkeypatch.setattr(us.socket, 'getaddrinfo', _answers('93.184.216.35'))
+        handler = us._SSRFRedirectHandler()
+        new_req = handler.redirect_request(
+            Request('https://github.com/a'), None, 302, '', {},
+            'https://cdn.example/b.png')
+        assert new_req.full_url == 'https://cdn.example/b.png'
+        assert new_req._pinned_ip == '93.184.216.35'
