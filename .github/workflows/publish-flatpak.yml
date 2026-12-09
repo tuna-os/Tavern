@@ -4,7 +4,8 @@ name: Build and Publish Flatpak OCI
 # (tunaos#1183 recommendation #2). This file just keeps this branch's own
 # trigger policy -- promote-to-prod.yml on main fast-forwards this branch
 # and explicitly dispatches this workflow (a bot push alone doesn't
-# re-trigger the push event), so both triggers stay.
+# re-trigger the push event), so both triggers stay. It builds only: the
+# OCI image is not pushed to GHCR or indexed in the retired tuna-os remote.
 
 on:
   push:
@@ -28,6 +29,9 @@ jobs:
       manifest-path: org.tunaos.tavern.json
       repo-name: tuna-os/tavern
       archs: '["x86_64"]'
-    secrets:
-      FLATPAK_INDEX_DEPLOY_KEY: ${{ secrets.FLATPAK_INDEX_DEPLOY_KEY }}
-      FLATPAK_INDEX_TOKEN: ${{ secrets.FLATPAK_INDEX_TOKEN }}
+      # No registry push and no index update, as in tuna-os/blueshell: the
+      # tuna-os Flatpak remote (tunaos.org/flatpak, its index in
+      # tuna-os/docs) is retired, and Tavern ships on FlatPark
+      # (org.tunaos.tavern) from release.yml's release tarball. This run
+      # still builds the Flatpak from prod, as a check.
+      publish: false
