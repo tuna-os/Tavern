@@ -99,6 +99,11 @@ jobs:
             --desktop-file AppDir/usr/share/applications/org.tunaos.tavern.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/org.tunaos.tavern.svg \
             --output appimage
+      - name: Launch smoke test
+        run: |
+          sudo apt-get install -y xvfb gdb
+          xvfb-run -a dbus-run-session -- \
+            tools/appimage-smoke.sh Tavern-Linux.AppImage 20
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-appimage
