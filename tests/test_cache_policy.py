@@ -4,6 +4,7 @@
 import ast
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -171,3 +172,58 @@ def test_quota_never_evicts_state_db(tmp_path):
     cache.atomic_write_bytes(tmp_path / 'other.bin', b'y' * 100)
     cache.enforce_quota()
     assert all((tmp_path / n).exists() for n in ('state.db', 'state.db-wal', 'state.db-shm'))
+
+
+def test_size_bytes_counts_nested_files(tmp_path):
+    cache = CacheManager(tmp_path)
+    before = cache.size_bytes()
+    cache.atomic_write_bytes(tmp_path / 'a.bin', b'x' * 5)
+    cache.atomic_write_bytes(tmp_path / 'sub' / 'b.bin', b'y' * 7)
+    assert cache.size_bytes() == before + 12
+
+
+def test_quota_spares_protected_paths_even_when_oldest(tmp_path):
+    cache = CacheManager(tmp_path, max_bytes=1000)
+    keep = tmp_path / 'keep.bin'
+    drop = tmp_path / 'drop.bin'
+    cache.atomic_write_bytes(keep, b'k' * 100)
+    cache.atomic_write_bytes(drop, b'd' * 100)
+    os.utime(keep, (1, 1))
+    os.utime(drop, (2, 2))
+    cache.max_bytes = 100
+    cache.enforce_quota(protected={keep})
+    assert keep.exists()
+    assert not drop.exists()
+
+
+def test_quota_keeps_evicting_after_one_entry_cannot_be_removed(tmp_path, monkeypatch):
+    cache = CacheManager(tmp_path, max_bytes=1000)
+    stuck = tmp_path / 'stuck.bin'
+    older = tmp_path / 'older.bin'
+    newer = tmp_path / 'newer.bin'
+    for path, stamp in ((stuck, 1), (older, 2), (newer, 3)):
+        cache.atomic_write_bytes(path, b'z' * 100)
+        os.utime(path, (stamp, stamp))
+    cache.max_bytes = 150
+    real_unlink = Path.unlink
+
+    def fail_for_stuck(self, *args, **kwargs):
+        if self.name == 'stuck.bin':
+            raise PermissionError('cannot remove')
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', fail_for_stuck)
+    remaining = cache.enforce_quota()
+
+    assert stuck.exists()
+    assert not older.exists()
+    # The failed removal is not counted as freed space.
+    assert remaining == cache.size_bytes()
+
+
+def test_clear_is_a_no_op_when_the_root_is_gone(tmp_path):
+    root = tmp_path / 'cache'
+    cache = CacheManager(root)
+    shutil.rmtree(root)
+    cache.clear()
+    assert not root.exists()
