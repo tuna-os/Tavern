@@ -27,8 +27,12 @@ In particular, the v0.1.9 cask uses `dev.hanthor.Tavern` desktop and icon paths;
 a release with `org.tunaos.tavern` paths needs a matching tap change.
 The updater preserves these paths; it does not infer a migration.
 
-The recommended Flatpak also follows tested `main` commits through `prod`.
-This channel can contain changes beyond the latest numbered release.
+The recommended Flatpak is the FlatPark package.
+It installs the AppImage of one numbered release.
+A change on `main` goes to FlatPark users only with the next release.
+Thus a security fix on `main` is not in the FlatPark package before that release.
+The old `tuna-os` remote still follows tested `main` commits through `prod`.
+That channel can contain changes beyond the latest numbered release.
 Record channel versions and install results in #104 before you claim parity.
 Tags without a GitHub Release are historical source markers, not published
 releases. Do not delete or repoint them.
