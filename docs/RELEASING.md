@@ -32,15 +32,16 @@ It installs the AppImage of one numbered release.
 A change on `main` goes to FlatPark users only with the next release.
 Thus a security fix on `main` is not in the FlatPark package before that release.
 
-The old `tuna-os` remote still follows tested `main` commits through `prod`.
-That channel can contain changes beyond the latest numbered release.
+This repository does not write the old `tuna-os` remote.
+After #431, `publish-flatpak.yml` builds the Flatpak from `prod` only as a check.
+It does not push an image to ghcr.io, and it does not update the index of that remote.
 
-A second job also writes that channel. The daily `Build Flatpaks` workflow in
-`tuna-os/docs` (`.github/workflows/build-flatpaks.yml`) builds Tavern `main`
-and pushes `ghcr.io/tuna-os/tavern:latest`. It does not go through `prod`.
-Thus `latest` can be newer than `prod`, and `latest` and `latest-x86_64` can
-be different images. The subject label of that image names a `tuna-os/docs`
-commit, not a Tavern commit.
+One job outside this repository still writes that channel. The daily
+`Build Flatpaks` workflow in `tuna-os/docs` (`.github/workflows/build-flatpaks.yml`)
+builds Tavern `main` and pushes `ghcr.io/tuna-os/tavern:latest`. It does not
+go through `prod`. Thus that channel can contain changes beyond `prod` and
+beyond the latest numbered release. The subject label of that image names a
+`tuna-os/docs` commit, not a Tavern commit.
 
 Record channel versions and install results in #104 before you claim parity.
 Tags without a GitHub Release are historical source markers, not published
