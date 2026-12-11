@@ -207,7 +207,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          echo "Verifying $TAG reached every channel (GitHub Release, AppImage, Flatpak, macOS, Homebrew cask, Flatpak OCI)."
+          echo "Verifying $TAG reached every channel (GitHub Release, AppImage, Flatpak, macOS, Homebrew cask)."
           out=""
           for attempt in $(seq 1 60); do
             if out="$(python3 tools/check-release-parity.py --tag "$TAG" 2>&1)"; then
@@ -215,7 +215,7 @@ jobs:
               echo "Release parity verified for $TAG: every channel carries it."
               exit 0
             fi
-            echo "Attempt $attempt/60: parity not yet complete (Homebrew cask and Flatpak OCI publish async). Retrying in 20s."
+            echo "Attempt $attempt/60: parity not yet complete (the Homebrew cask publishes async). Retrying in 20s."
             echo "$out" | sed 's/^/  /'
             sleep 20
           done
