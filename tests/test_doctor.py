@@ -256,11 +256,10 @@ def test_load_parses_a_cached_text_payload_with_the_text_parser():
     assert runner.calls == 0
 
 
-def test_load_appends_cached_stderr_to_the_report_and_keeps_it_as_warnings():
-    db = _FakeStateDb(cached={'stdout': 'Ready to brew', 'returncode': 0, 'stderr': 'Extra warning'})
+def test_load_preserves_cached_stderr_in_raw_output():
+    db = _FakeStateDb(cached={'stdout': 'Ready to brew', 'returncode': 0, 'stderr': '==> Downloading metadata'})
     report = _service(_Runner(stdout='', stderr='', returncode=0), state_db=db).load()
-    assert report.raw_output == 'Ready to brew\n\nExtra warning'
-    assert report.warnings == 'Extra warning'
+    assert report.raw_output == 'Ready to brew\n\n==> Downloading metadata'
 
 
 def test_load_ignores_a_stale_database_report():

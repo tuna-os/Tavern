@@ -50,19 +50,40 @@ template $TavernBrewfilePage: Adw.Bin {
               margin-top: 12;
               margin-bottom: 40;
 
-              /* Taps Section */
-              Label source_notice {
-                label: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
+              Adw.PreferencesGroup source_group {
+                title: _("Brewfile Preview");
+                description: _("Opening doesn’t add taps or run Ruby. Installation uses the full Brewfile, not just the packages shown here.");
+
+                Adw.ActionRow source_row {
+                  title: _("View Complete Brewfile");
+                  activatable: true;
+
+                  [suffix]
+                  Image {
+                    icon-name: "go-next-symbolic";
+                    styles ["dim-label"]
+                  }
+                }
+
+                Adw.ActionRow deps_row {
+                  title: _("Review Brewfile Dependencies…");
+                  activatable: true;
+
+                  [suffix]
+                  Image {
+                    icon-name: "go-next-symbolic";
+                    styles ["dim-label"]
+                  }
+                }
+              }
+              Label source_error {
+                visible: false;
                 wrap: true;
+                wrap-mode: word_char;
                 xalign: 0;
-              }
-              Button source_button {
-                label: _("View Complete Brewfile");
-                halign: start;
-              }
-              Button deps_button {
-                label: _("Review Brewfile Dependencies…");
-                halign: start;
+                selectable: true;
+
+                styles ["error"]
               }
               Label extra_entries_label {
                 wrap: true;

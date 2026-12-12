@@ -202,6 +202,17 @@ def test_brewfile_page_workflows(tmp_path, monkeypatch):
     queued = []
     monkeypatch.setattr('tavern.brewfile_page.show_command', lambda *a, **kw: confirmations.append(kw))
     monkeypatch.setattr(task_manager, 'submit_command', lambda *a, **kw: queued.append((a, kw)))
+
+    page.source_row.activate()
+    assert confirmations[-1]['text'] == dummy_brewfile.read_text()
+    assert 'confirm' not in confirmations[-1]
+
+    page.deps_row.activate()
+    assert confirmations[-1]['text'] == dummy_brewfile.read_text()
+    assert 'args' not in confirmations[-1]
+    confirmations[-1]['confirm']()
+    assert confirmations[-1]['args'] == ('deps', '--brewfile=' + str(dummy_brewfile))
+
     page._on_install_all_clicked(None)
     assert not queued
     assert confirmations[-1]['text'] == dummy_brewfile.read_text()
