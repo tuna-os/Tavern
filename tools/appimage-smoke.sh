@@ -8,6 +8,8 @@ set -u
 
 appimage="${1:?usage: appimage-smoke.sh APPIMAGE [SECONDS]}"
 seconds="${2:-20}"
+# timeout(1) searches PATH for a bare name, so give it a path.
+case "$appimage" in */*) ;; *) appimage="./$appimage" ;; esac
 
 # Run without FUSE so the check also works on runners that lack it.
 APPIMAGE_EXTRACT_AND_RUN=1 GTK_A11Y=none \
