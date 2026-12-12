@@ -15,6 +15,8 @@ except Exception:
 
 from gi.repository import Adw, Gtk, GObject, GLib, Gdk
 from .logging_util import get_logger
+from .external_links import open_web_link
+from .readme_renderer import README_CSP, strip_unsafe_html
 
 _log = get_logger('version_history')
 _ = gettext.gettext
@@ -146,7 +148,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         spinner.start()
         spinner_box.append(spinner)
 
-        loading_label = Gtk.Label(label='Fetching version history…')
+        loading_label = Gtk.Label(label=_('Fetching version history…'))
         loading_label.add_css_class('dim-label')
         spinner_box.append(loading_label)
 
@@ -255,7 +257,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         error_icon.set_icon_size(Gtk.IconSize.LARGE)
         error_box.append(error_icon)
 
-        error_label = Gtk.Label(label='Failed to load version history')
+        error_label = Gtk.Label(label=_('Failed to load version history'))
         error_label.add_css_class('title-3')
         error_box.append(error_label)
 
@@ -285,6 +287,8 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
                     extensions=['fenced_code', 'tables', 'nl2br'],
                     output_format='html5',
                 )
+                # Release notes are untrusted, like README text.
+                html_body = strip_unsafe_html(html_body)
             except Exception as e:
                 _log.debug('Markdown parsing failed: %s', e)
                 escaped = GLib.markup_escape_text(changelog)
@@ -300,6 +304,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
 <!doctype html>
 <html>
   <head>
+    <meta http-equiv="Content-Security-Policy" content="{README_CSP}" />
     <meta charset="utf-8" />
     <style>
       html, body {{
@@ -405,9 +410,15 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
             action = decision.get_navigation_action()
             uri = action.get_request().get_uri()
             if uri and not uri.startswith('about:') and not uri.startswith('data:'):
-                _log.debug('Opening external link from webview: %s', uri)
-                launcher = Gtk.UriLauncher.new(uri)
-                launcher.launch(self.get_root(), None, None, None)
+                # Only a link that the user clicked may leave Tavern. Release
+                # notes can also navigate by themselves (a refresh in their
+                # markup), and that must not open anything.
+                clicked = (action.get_navigation_type()
+                           == WebKit.NavigationType.LINK_CLICKED)
+                if clicked and open_web_link(uri, self.get_root()):
+                    _log.debug('Opened external link from webview: %s', uri)
+                else:
+                    _log.debug('Blocked webview navigation: %s', uri)
                 decision.ignore()
                 return True
         return False

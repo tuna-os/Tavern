@@ -1,12 +1,16 @@
 # stats_dialog.py - Dialog showing download statistics
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, GObject
 from .logging_util import get_logger
+
+_ = gettext.gettext
 
 _log = get_logger('stats_dialog')
 
@@ -53,7 +57,7 @@ class TavernStatsDialog(Adw.Dialog):
         if total_installs <= 0:
             self.total_installs_label.set_label("---")
         else:
-            self.total_installs_label.set_label(f"{self._format_count(total_installs)} Total Installs")
+            self.total_installs_label.set_label(_("{count} Total Installs").format(count=self._format_count(total_installs)))
 
         # Set progress bars based on the relative fraction (normalized to the max, which is likely 365d)
         if max_installs > 0:

@@ -1,12 +1,16 @@
 # package_tile.py - Package tile widget
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, GObject
 from .backend import Package
+
+_ = gettext.gettext
 
 
 def clear_flow(container):
@@ -32,6 +36,7 @@ class TavernPackageTile(Adw.Bin):
         'activated':         (GObject.SignalFlags.RUN_LAST, None, ()),
         'install-requested': (GObject.SignalFlags.RUN_LAST, None, ()),
         'remove-requested':  (GObject.SignalFlags.RUN_LAST, None, ()),
+        'update-requested':  (GObject.SignalFlags.RUN_LAST, None, ()),
     }
 
     package_icon      = Gtk.Template.Child()
@@ -46,6 +51,7 @@ class TavernPackageTile(Adw.Bin):
     action_stack      = Gtk.Template.Child()
     install_button    = Gtk.Template.Child()
     remove_button     = Gtk.Template.Child()
+    update_button     = Gtk.Template.Child()
     active_button     = Gtk.Template.Child()
     task_spinner      = Gtk.Template.Child()
     task_action_label = Gtk.Template.Child()
@@ -53,10 +59,12 @@ class TavernPackageTile(Adw.Bin):
     def __init__(self, package=None, **kwargs):
         super().__init__(**kwargs)
         self._package = None
+        self._outdated = False
         self._pkg_handlers = []
 
         self.install_button.connect('clicked', self._on_install_clicked)
         self.remove_button.connect('clicked', self._on_remove_clicked)
+        self.update_button.connect('clicked', self._on_update_clicked)
 
         # Tile background click — fires only when inner buttons haven't claimed the gesture
         tile_gesture = Gtk.GestureClick()
@@ -98,23 +106,19 @@ class TavernPackageTile(Adw.Bin):
         )
 
         if getattr(package, 'is_font', False):
-            self.type_badge.set_label('font')
-            self.type_badge.remove_css_class('formula-badge')
+            self.type_badge.set_label(_('font'))
             self.type_badge.remove_css_class('cask-badge')
             self.type_badge.add_css_class('font-badge')
         elif package.pkg_type == 'cask':
-            self.type_badge.set_label('cask')
-            self.type_badge.remove_css_class('formula-badge')
+            self.type_badge.set_label(_('cask'))
             self.type_badge.add_css_class('cask-badge')
         elif package.pkg_type == 'flatpak':
-            self.type_badge.set_label('flatpak')
+            self.type_badge.set_label(_('flatpak'))
             self.type_badge.remove_css_class('cask-badge')
-            self.type_badge.remove_css_class('formula-badge')
             self.type_badge.add_css_class('flatpak-badge')
         else:
-            self.type_badge.set_label('formula')
+            self.type_badge.set_label(_('formula'))
             self.type_badge.remove_css_class('cask-badge')
-            self.type_badge.add_css_class('formula-badge')
 
         self._sync_state()
 
@@ -190,9 +194,17 @@ class TavernPackageTile(Adw.Bin):
             self.progress_revealer.set_reveal_child(False)
             installed = pkg.installed
             self.installed_row.set_visible(installed)
-            self.action_stack.set_visible_child_name(
-                'installed' if installed else 'install'
-            )
+            if installed and self._outdated:
+                self.action_stack.set_visible_child_name('update')
+            elif installed:
+                self.action_stack.set_visible_child_name('installed')
+            else:
+                self.action_stack.set_visible_child_name('install')
+
+    def set_outdated(self, outdated):
+        """Show the Update action when this installed package has an update."""
+        self._outdated = bool(outdated)
+        self._sync_state()
 
     # ── Gesture handlers ────────────────────────────────────────────────────
 
@@ -206,6 +218,9 @@ class TavernPackageTile(Adw.Bin):
 
     def _on_remove_clicked(self, button):
         self.emit('remove-requested')
+
+    def _on_update_clicked(self, button):
+        self.emit('update-requested')
 
     def set_icon_pixbuf(self, pixbuf):
         if pixbuf is None:

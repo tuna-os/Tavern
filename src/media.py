@@ -38,6 +38,110 @@ def _cache_slug(name):
     return slug or 'unnamed'
 
 
+# The three functions below read text that a stranger wrote: a README, or the
+# home page of a package. Each reads the text once. A pattern such as
+# ``![.*?](...)`` or ``<img [^>]*src=`` searches the rest of the text again
+# from each start that does not complete, and the time grows with the square
+# or the cube of the size. tests/test_parse_cost.py holds the time budget,
+# and compares the two image functions with the patterns that they replace.
+_IMG_OPEN = re.compile(r'<img\s', re.IGNORECASE)
+_SRC_NAME = re.compile(r'src=', re.IGNORECASE)
+_QUOTED_VALUE = re.compile(r"""["']([^"']+)["']""")
+_LINK_OPEN = re.compile(r'<link\s', re.IGNORECASE)
+_LINK_ATTR = re.compile(r"""(rel|href)=["']([^"']*)["']""", re.IGNORECASE)
+
+
+def _markdown_image_targets(text):
+    """Return the target of each Markdown image, ``![alt](target)``.
+
+    The alt text stays on one line. The target is not empty and ends at the
+    first ``)``.
+    """
+    targets = []
+    size = len(text)
+    line_end = -1
+    pos = 0
+    while True:
+        start = text.find('![', pos)
+        if start < 0:
+            break
+        if start > line_end:
+            line_end = text.find('\n', start)
+            if line_end < 0:
+                line_end = size
+        close = -1
+        separator = text.find('](', start + 2, line_end)
+        while separator >= 0:
+            close = text.find(')', separator + 2)
+            if close < 0:
+                # No ")" is left, so no later image can end.
+                return targets
+            if close > separator + 2:
+                break
+            # An empty target does not count; the alt text reaches on.
+            close = -1
+            separator = text.find('](', separator + 2, line_end)
+        if close < 0:
+            # A later "![" on this line has the same separators or fewer.
+            pos = line_end
+            continue
+        targets.append(text[separator + 2:close])
+        pos = close + 1
+    return targets
+
+
+def _html_image_sources(text):
+    """Return the ``src`` value of each HTML ``<img>`` tag.
+
+    A tag ends at the first ``>``. The last ``src=`` in the tag that has a
+    quoted value counts.
+    """
+    sources = []
+    size = len(text)
+    pos = 0
+    while True:
+        tag = _IMG_OPEN.search(text, pos)
+        if tag is None:
+            break
+        tag_end = text.find('>', tag.end())
+        if tag_end < 0:
+            tag_end = size
+        value = None
+        for name in _SRC_NAME.finditer(text, tag.end(), tag_end):
+            value = _QUOTED_VALUE.match(text, name.end()) or value
+        if value is None:
+            # A later "<img" before this ">" has the same names or fewer.
+            pos = tag_end
+            continue
+        sources.append(value.group(1))
+        pos = value.end()
+    return sources
+
+
+def _icon_links(html):
+    """Return ``(rel, href)`` for each ``<link>`` tag that has both, quoted.
+
+    A tag ends at the first ``>``. When a name occurs twice, the last one counts.
+    """
+    links = []
+    size = len(html)
+    pos = 0
+    while True:
+        tag = _LINK_OPEN.search(html, pos)
+        if tag is None:
+            break
+        tag_end = html.find('>', tag.end())
+        if tag_end < 0:
+            tag_end = size
+        values = {}
+        for attribute in _LINK_ATTR.finditer(html, tag.end(), tag_end):
+            values[attribute.group(1).lower()] = attribute.group(2)
+        if 'rel' in values and values.get('href'):
+            links.append((values['rel'], values['href']))
+        pos = tag_end
+    return links
+
+
 def _read_capped(resp):
     """Read a response body up to MAX_IMAGE_BYTES; longer reads are discarded.
 
@@ -54,6 +158,28 @@ def _read_capped(resp):
 
 class MediaMixin:
     """Network media fetching mixed into BrewBackend."""
+
+    def fetch_avatar_pixbuf(self, github_user, size=48):
+        """Fetch a GitHub user or org avatar as a square GdkPixbuf, or None.
+
+        The tap page calls this from a worker thread. The request uses the
+        media transport, so it gets the same URL policy and size cap as the
+        other media fetches.
+        """
+        url = f'https://github.com/{github_user}.png?size={size * 2}'
+        try:
+            req = Request(url, headers={'User-Agent': 'Tavern/0.1'})
+            with backend_transport.media_urlopen(req, timeout=8) as resp:
+                data = _read_capped(resp)
+            loader = GdkPixbuf.PixbufLoader()
+            loader.write(data)
+            loader.close()
+            pb = loader.get_pixbuf()
+            if pb:
+                return pb.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+        except Exception as e:
+            _log.debug('Avatar fetch failed for %s: %s', github_user, e)
+        return None
 
     def fetch_icon_async(self, package, callback):
         """Fetch an icon for the package on a bounded worker pool.
@@ -189,7 +315,6 @@ class MediaMixin:
           4. /favicon.png directly
           5. /favicon.ico directly
         """
-        import re
         try:
             req = Request(homepage, headers={'User-Agent': 'Mozilla/5.0 Tavern/0.1'})
             with backend_transport.media_urlopen(req, timeout=8) as resp:
@@ -202,16 +327,9 @@ class MediaMixin:
         from urllib.parse import urljoin
 
         # Collect all <link> icon tags
-        links = re.findall(
-            r'<link\s[^>]*rel=["\']([^"\']*)["\'][^>]*href=["\']([^"\']+)["\']'
-            r'|<link\s[^>]*href=["\']([^"\']+)["\'][^>]*rel=["\']([^"\']*)["\']',
-            chunk, re.IGNORECASE
-        )
-
         candidates = []
-        for m in links:
-            rel = (m[0] or m[3]).lower()
-            href = m[1] or m[2]
+        for rel, href in _icon_links(chunk):
+            rel = rel.lower()
             if not href or href.startswith('data:'):
                 continue
             url = urljoin(homepage, href)
@@ -398,9 +516,7 @@ class MediaMixin:
 
         # Extract markdown image syntax:  ![alt](url)
         # and HTML <img src="url"> tags
-        md_images = re.findall(r'!\[.*?\]\(([^)]+)\)', text)
-        html_images = re.findall(r"""<img\s[^>]*src=["']([^"']+)["']""", text, re.IGNORECASE)
-        all_images = md_images + html_images
+        all_images = _markdown_image_targets(text) + _html_image_sources(text)
 
         # Resolve relative URLs to absolute GitHub raw URLs
         base_raw = f'https://raw.githubusercontent.com/{owner}/{repo}/HEAD/'

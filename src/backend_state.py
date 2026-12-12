@@ -17,6 +17,7 @@ from gi.repository import GLib
 
 from .logging_util import get_logger, log_timing
 from . import backend_transport
+from .brew_commands import pin_args
 
 _log = get_logger('backend_state')
 
@@ -51,6 +52,12 @@ class StateMixin:
                 _log.info('Installed casks: %d', len(casks))
         except Exception as e:
             _log.error('Failed to list installed casks: %s', e)
+
+        if hasattr(self, '_state_db') and self._state_db is not None and (formulae or casks):
+            self._state_db.set('installed', {
+                'formulae': sorted(formulae),
+                'casks': sorted(casks),
+            })
 
         return formulae, casks
 
@@ -92,6 +99,12 @@ class StateMixin:
                 with self._outdated_lock:
                     self._outdated_formulae = outdated_f
                     self._outdated_casks = outdated_c
+
+                if hasattr(self, '_state_db') and self._state_db is not None:
+                    self._state_db.set('outdated', {
+                        'formulae': outdated_f,
+                        'casks': outdated_c,
+                    })
 
                 total = len(outdated_f) + len(outdated_c)
                 _log.info('Found %d outdated packages (formulae=%d, casks=%d)', 
@@ -159,6 +172,8 @@ class StateMixin:
                 _log.debug('brew list --pinned rc=%d: %s', result.returncode, result.stderr.strip())
             with self._pinned_lock:
                 self._pinned = pinned
+            if hasattr(self, '_state_db') and self._state_db is not None:
+                self._state_db.set('pinned', sorted(pinned))
             _log.info('Pinned formulae: %d', len(pinned))
             # Strip pinned packages from the outdated emission so the
             # Updates card doesn't keep nagging.
@@ -200,9 +215,9 @@ class StateMixin:
             if callback:
                 GLib.idle_add(callback, False, 'Pinning only applies to formulae and casks')
             return
-        cmd = backend_transport._brew_cmd([operation, package.name])
-        _log.info('_run_pin_operation: %s', ' '.join(cmd))
         try:
+            cmd = backend_transport._brew_cmd(pin_args(operation, package.name))
+            _log.info('_run_pin_operation: %s', ' '.join(cmd))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()

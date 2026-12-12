@@ -10,13 +10,25 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, Gio, GLib, GObject
 from .backend import BrewBackend
+from .backend_lifecycle import BackendLifecycle
 from .task_manager import TaskManager
 from .logging_util import get_logger
 from .page_factory import PageFactory
+from .deeplink_router import DeepLinkRouter
+from .external_links import open_web_link
 
 _ = gettext.gettext
 
 _log = get_logger('window')
+
+
+def _plain_toast(text):
+    """Build a toast that shows *text* as it is.
+
+    Adw.Toast reads its title as Pango markup by default. Text that holds a
+    package, tap or file name, or command output, is not markup.
+    """
+    return Adw.Toast(title=text, use_markup=False)
 
 # These imports register the GTypes BEFORE the window template is parsed.
 # GTK needs to know about these custom widget types when building the UI.
@@ -37,6 +49,7 @@ class TavernWindow(Adw.ApplicationWindow):
     browse_page = Gtk.Template.Child()
     search_page = Gtk.Template.Child()
     installed_page = Gtk.Template.Child()
+    doctor_page = Gtk.Template.Child()
     tap_page = Gtk.Template.Child()
     main_stack = Gtk.Template.Child()
     task_button = Gtk.Template.Child()
@@ -54,10 +67,6 @@ class TavernWindow(Adw.ApplicationWindow):
         super().__init__(**kwargs)
         _log.info('TavernWindow.__init__: starting')
 
-        # Store deeplink target
-        self._package_to_open = package_to_open
-        self._tap_to_open = self.get_application()._tap_to_open
-        self._brewfile_to_open = self.get_application()._brewfile_to_open
         self._formulae_loaded = False
         self._casks_loaded = False
         self._brewfile_page_count = 0  # Counter for unique brewfile tab names
@@ -70,11 +79,15 @@ class TavernWindow(Adw.ApplicationWindow):
 
         # Shared backend
         backend_start = time.perf_counter()
-        self.backend = BrewBackend()
+        app = self.get_application()
+        if app and hasattr(app, 'get_backend'):
+            self.backend = app.get_backend()
+        else:
+            self.backend = BrewBackend()
         self.backend.bind_property('loading_status', self.loading_label, 'label', GObject.BindingFlags.DEFAULT)
         self.backend.bind_property('loading_progress', self.loading_progress_bar, 'fraction', GObject.BindingFlags.DEFAULT)
         backend_time = (time.perf_counter() - backend_start) * 1000
-        _log.info('Backend created: %.1f ms', backend_time)
+        _log.info('Backend obtained: %.1f ms', backend_time)
 
         # Task manager (central operation coordinator)
         task_mgr_start = time.perf_counter()
@@ -104,7 +117,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self.page_factory = PageFactory(self.backend, self.task_manager)
         self.page_factory.wire_pages(
             self.browse_page, self.search_page,
-            self.installed_page, self.tap_page,
+            self.installed_page, self.tap_page, self.doctor_page,
         )
 
         # Wire package open signal from pages
@@ -124,6 +137,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self.browse_page.connect('remove-requested', self._on_remove_requested)
         self.search_page.connect('remove-requested', self._on_remove_requested)
         self.installed_page.connect('remove-requested', self._on_remove_requested)
+        self.installed_page.connect('update-requested', self._on_update_requested)
         self.tap_page.connect('remove-requested', self._on_remove_requested)
         pages_time = (time.perf_counter() - pages_start) * 1000
         _log.info('Pages wired: %.1f ms', pages_time)
@@ -169,9 +183,18 @@ class TavernWindow(Adw.ApplicationWindow):
 
         self.connect('close-request', self._on_close)
 
-        # Periodic outdated check honoring the user-configured interval
-        interval_h = max(1, self._settings.get_int('outdated-check-interval-hours') or 24)
-        GLib.timeout_add_seconds(interval_h * 3600, self._periodic_outdated_check)
+        self.deeplink_router = DeepLinkRouter(
+            self.backend,
+            show_package=lambda package: self._on_package_activated(None, package),
+            select_tap=self._select_tap,
+            show_message=self._show_deeplink_message,
+            open_brewfile=self.open_brewfile,
+            show_tap_choice=self._show_tap_choice,
+            install_qualified=self.task_manager.install_qualified,
+            package_to_open=package_to_open,
+            tap_to_open=self.get_application()._tap_to_open,
+            brewfile_to_open=self.get_application()._brewfile_to_open,
+        )
 
         # Start loading
         backend_load_start = time.perf_counter()
@@ -179,71 +202,46 @@ class TavernWindow(Adw.ApplicationWindow):
         self.backend.connect('casks-loaded', self._on_casks_loaded)
         self.backend.connect('installed-loaded', self._on_installed_loaded)
         self.backend.connect('notify::loading', self._on_backend_loading_changed)
-        _log.info('Kicking off backend.load_all_async()')
-        self.backend.load_all_async()
+        self.backend_lifecycle = BackendLifecycle(
+            self.backend, self.task_manager, self._settings)
+        self.backend_lifecycle.start()
+        from .brew_env import is_brew_available
+        if is_brew_available() and hasattr(self.doctor_page, 'prewarm'):
+            GLib.idle_add(self.doctor_page.prewarm)
         backend_load_time = (time.perf_counter() - backend_load_start) * 1000
         _log.info('Backend.load_all_async() started: %.1f ms', backend_load_time)
         
         total_init_time = (time.perf_counter() - init_start) * 1000
         _log.info('TavernWindow.__init__: completed in %.1f ms', total_init_time)
 
-    def _periodic_outdated_check(self):
-        if self._settings.get_boolean('outdated-check-enabled'):
-            threading.Thread(target=self.backend._check_outdated, daemon=True).start()
-        return True  # keep the timer active
-
     def _find_package_by_name(self, package_name):
-        target = (package_name or '').strip().lower()
-        if not target:
-            return None
-
-        for pkg in self.backend.formulae:
-            if pkg.name.lower() == target or (pkg.display_name and pkg.display_name.lower() == target):
-                return pkg
-
-        for pkg in self.backend.casks:
-            if pkg.name.lower() == target or (pkg.display_name and pkg.display_name.lower() == target):
-                return pkg
-
-        return None
+        return self.deeplink_router.find_package_by_name(package_name)
 
     def open_package_by_name(self, package_name, show_not_found=True):
-        """Open a package details page by name (deeplink support)."""
-        _log.info('Attempting to open package: %s', package_name)
+        return self.deeplink_router.open_package_by_name(package_name, show_not_found)
 
-        package = self._find_package_by_name(package_name)
-        if package:
-            _log.info('Found package: %s (%s)', package.name, package.pkg_type)
-            self._on_package_activated(None, package)
-            return True
-
-        if show_not_found:
-            _log.warning('Package not found: %s', package_name)
-            self.toast_overlay.add_toast(Adw.Toast.new(_(f'Package "{package_name}" not found')))
-        return False
-
+    def _show_deeplink_message(self, message):
+        self.toast_overlay.add_toast(_plain_toast(message))
 
     # ── Task manager signals ─────────────────────────────────────
     def _on_task_added(self, mgr, task):
         _log.info('Task added: %s', task.title)
         op_label = task.title
-        self.toast_overlay.add_toast(Adw.Toast.new(f'{op_label}…'))
+        self.toast_overlay.add_toast(_plain_toast(f'{op_label}…'))
 
     def _on_task_finished(self, mgr, task):
         _log.info('Task finished: %s  status=%s', task.title, task.status)
         pkg = task.package
         from .task_manager import TaskStatus
         if pkg is None:
-            self.toast_overlay.add_toast(Adw.Toast.new(
+            self.toast_overlay.add_toast(_plain_toast(
                 task.title + ': ' + task.status_text))
-            if mgr.active_count == 0:
-                self.backend.refresh_installed_async()
             return
         if task.status == TaskStatus.COMPLETED:
             verb = _('Installed') if task.operation == 'install' else (
                 _('Removed') if task.operation == 'uninstall' else _('Upgraded')
             )
-            self.toast_overlay.add_toast(Adw.Toast.new(
+            self.toast_overlay.add_toast(_plain_toast(
                 f'{verb}: {pkg.display_name or pkg.name}'
             ))
         elif task.status == TaskStatus.FAILED:
@@ -252,14 +250,11 @@ class TavernWindow(Adw.ApplicationWindow):
             elif task.conflict_info:
                 self._offer_tap_conflict_resolution(task)
             else:
-                self.toast_overlay.add_toast(Adw.Toast.new(
+                self.toast_overlay.add_toast(_plain_toast(
                     _('Failed: {name}').format(name=pkg.display_name or pkg.name)
                 ))
         # Refresh installed page
         self.installed_page.refresh(self.backend)
-        if mgr.active_count == 0:
-            _log.info('All queued tasks finished; refreshing installed state')
-            self.backend.refresh_installed_async()
 
     def _on_active_count_changed(self, mgr, pspec):
         count = mgr.active_count
@@ -328,37 +323,17 @@ class TavernWindow(Adw.ApplicationWindow):
             # Transition to main content smoothly
             self.content_stack.set_visible_child_name("main")
             self._update_brew_missing_banner()
-        if self._package_to_open:
-            self.open_package_by_name(self._package_to_open, show_not_found=True)
-            self._package_to_open = None
-
-        if self._tap_to_open:
-            self.open_tap_by_name(self._tap_to_open)
-            self._tap_to_open = None
-
-        if self._brewfile_to_open:
-            self.open_brewfile(self._brewfile_to_open)
-            self._brewfile_to_open = None
+        self.deeplink_router.check_pending(final=True)
 
     def _check_deeplink(self):
-        """Check if we should open a package or tap from deeplink after data loads."""
-        if self._package_to_open:
-            if self.open_package_by_name(self._package_to_open, show_not_found=False):
-                self._package_to_open = None
-        if self._tap_to_open:
-            if self.open_tap_by_name(self._tap_to_open):
-                self._tap_to_open = None
+        self.deeplink_router.check_pending()
 
     def open_tap_by_name(self, tap_name):
-        """Switch to Taps page and select a tap by name (deeplink support)."""
-        _log.info('Attempting to open tap: %s', tap_name)
-        self.main_stack.set_visible_child_name("taps")
-        if self.tap_page.select_tap(tap_name):
-            return True
-        _log.warning('Tap not found: %s', tap_name)
-        self.toast_overlay.add_toast(Adw.Toast.new(_(f'Tap "{tap_name}" not found')))
-        return False
+        return self.deeplink_router.open_tap_by_name(tap_name)
 
+    def _select_tap(self, tap_name):
+        self.main_stack.set_visible_child_name("taps")
+        return self.tap_page.select_tap(tap_name)
 
     def _on_package_activated(self, page, package):
         _log.debug('Package activated: %s (%s)', package.name, package.pkg_type)
@@ -373,56 +348,11 @@ class TavernWindow(Adw.ApplicationWindow):
         self.installed_page.refresh(self.backend)
 
     def _offer_ambiguous_tap_choice(self, task):
-        """Show a dialog letting the user pick which tap to install from."""
-        pkg = task.package
-        options = task.ambiguous_taps  # ['user/tap/name', ...]
+        self.deeplink_router.offer_ambiguous_tap_choice(task)
 
-        dialog = Adw.AlertDialog()
-        dialog.set_heading(_('Choose a Tap'))
-        dialog.set_body(
-            _('"{name}" is available from multiple taps.\nChoose which one to install from:').format(name=pkg.display_name or pkg.name)
-        )
-        dialog.add_response('cancel', _('Cancel'))
-        dialog.set_close_response('cancel')
-
-        listbox = Gtk.ListBox()
-        listbox.add_css_class('boxed-list')
-        listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        listbox.set_margin_top(8)
-
-        for qualified in options:
-            # Parse tap name from fully-qualified: user/repo/pkg → user/repo
-            parts = qualified.rsplit('/', 1)
-            tap_name = parts[0] if len(parts) == 2 else qualified
-            row = Adw.ActionRow()
-            row.set_title(qualified)
-            row.set_subtitle(_('from tap: {tap}').format(tap=tap_name))
-            row._qualified = qualified
-            listbox.append(row)
-
-        # Select first row by default
-        first = listbox.get_row_at_index(0)
-        if first:
-            listbox.select_row(first)
-
-        dialog.set_extra_child(listbox)
-        dialog.add_response('install', _('Install'))
-        dialog.set_response_appearance('install', Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response('install')
-        dialog.connect('response', self._on_ambiguous_tap_response, listbox, pkg)
-        dialog.present(self)
-
-    def _on_ambiguous_tap_response(self, dialog, response, listbox, pkg):
-        if response != 'install':
-            return
-        row = listbox.get_selected_row()
-        if not row:
-            return
-        qualified = getattr(row, '_qualified', None)
-        if not qualified:
-            return
-        _log.info('User chose qualified install: %s', qualified)
-        self.task_manager.install_qualified(pkg, qualified)
+    def _show_tap_choice(self, package, options, on_selected):
+        from .tap_choice_dialog import show_tap_choice
+        show_tap_choice(self, package, options, on_selected)
 
     def _offer_tap_conflict_resolution(self, task):
         """Show a dialog offering to switch taps when a multi-tap conflict occurs."""
@@ -477,12 +407,12 @@ class TavernWindow(Adw.ApplicationWindow):
         if task.status == TaskStatus.COMPLETED:
             self.task_manager.install(pkg)
         else:
-            self.toast_overlay.add_toast(Adw.Toast.new(
+            self.toast_overlay.add_toast(_plain_toast(
                 _('Could not uninstall {name} — tap switch cancelled').format(name=pkg.name)
             ))
 
     def _on_tap_operation(self, page, message):
-        self.toast_overlay.add_toast(Adw.Toast.new(message))
+        self.toast_overlay.add_toast(_plain_toast(message))
 
     def _on_install_requested(self, page, package):
         _log.info('Install requested from page: %s (%s)', package.name, package.pkg_type)
@@ -495,7 +425,7 @@ class TavernWindow(Adw.ApplicationWindow):
                        'The actual installation may differ if Homebrew changes before it runs.'),
                      args=(*task.command, '--dry-run'), confirm=approve,
                      confirm_label=_('Install'), cancelled=task._set_cancelled,
-                     allow_legacy_install=True)
+                     allow_legacy_install=True, runner=self.page_factory.runner)
 
     def _on_maintenance(self, *_args):
         self.navigation_view.push(self.page_factory.create_maintenance_page())
@@ -503,6 +433,10 @@ class TavernWindow(Adw.ApplicationWindow):
     def _on_remove_requested(self, page, package):
         _log.info('Remove requested from page: %s (%s)', package.name, package.pkg_type)
         self.task_manager.remove(package)
+
+    def _on_update_requested(self, page, package):
+        _log.info('Update requested from page: %s (%s)', package.name, package.pkg_type)
+        self.task_manager.upgrade(package)
 
     def _on_package_history_requested(self, card, package):
         """Open version history dialog for a package."""
@@ -533,7 +467,7 @@ class TavernWindow(Adw.ApplicationWindow):
                 if success
                 else _('Failed to pin {name}').format(name=package.name)
             )
-            self.toast_overlay.add_toast(Adw.Toast.new(text))
+            self.toast_overlay.add_toast(_plain_toast(text))
 
         _log.info('Pinning %s (requested version %s)', package.name, version)
         self.backend.pin_async(package, _on_pin_done)
@@ -552,7 +486,7 @@ class TavernWindow(Adw.ApplicationWindow):
     def _on_refresh(self, action, param):
         _log.info('Manual refresh triggered')
         self.browse_page.set_loading()
-        self.backend.load_all_async()
+        self.backend_lifecycle.refresh()
         self.toast_overlay.add_toast(Adw.Toast.new(_('Refreshing package list…')))
 
     def _on_open_brewfile(self, action, param):
@@ -615,7 +549,7 @@ class TavernWindow(Adw.ApplicationWindow):
             if os.path.abspath(brewfile_path) == abs_path:
                 _log.info('Brewfile already open: %s', abs_path)
                 self.main_stack.set_visible_child_name(page_name)
-                self.toast_overlay.add_toast(Adw.Toast.new(_(f'Already viewing {os.path.basename(path)}')))
+                self.toast_overlay.add_toast(_plain_toast(_(f'Already viewing {os.path.basename(path)}')))
                 return
         
         # Extract filename for tab title
@@ -662,6 +596,7 @@ class TavernWindow(Adw.ApplicationWindow):
         _log.info('Added Brewfile tab: %s', title)
 
     def _on_close(self, *args):
+        self.backend_lifecycle.stop()
         w, h = self.get_default_size()
         self._settings.set_int('window-width', w)
         self._settings.set_int('window-height', h)
@@ -718,8 +653,8 @@ class TavernWindow(Adw.ApplicationWindow):
 
         def _on_response(_d, response_id):
             if response_id == 'install' and terminal:
-                term_argv = build_terminal_install_argv(terminal, cmd)
                 try:
+                    term_argv = build_terminal_install_argv(terminal, cmd)
                     subprocess.Popen(term_argv)
                     self.toast_overlay.add_toast(
                         Adw.Toast.new(_('Launched installer in terminal'))
@@ -736,12 +671,7 @@ class TavernWindow(Adw.ApplicationWindow):
                 )
             elif response_id == 'open_site':
                 try:
-                    from gi.repository import Gtk
-                    launcher = getattr(Gtk, 'UriLauncher', None)
-                    if launcher is not None and hasattr(launcher, 'new'):
-                        launcher.new(HOMEBREW_DOC_URL).launch(self, None, None, None)
-                    else:
-                        subprocess.Popen(['xdg-open', HOMEBREW_DOC_URL])
+                    open_web_link(HOMEBREW_DOC_URL, self)
                 except Exception as e:
                     _log.error('Failed to open URL: %s', e)
             elif response_id == 'retry':
@@ -753,17 +683,23 @@ class TavernWindow(Adw.ApplicationWindow):
 
     def retry_homebrew_detection(self):
         from .brew_env import refresh_brew_bin, is_brew_available
-        new_bin = refresh_brew_bin()
-        available = is_brew_available(new_bin)
-        self._update_brew_missing_banner()
-        if available:
-            self.toast_overlay.add_toast(
-                Adw.Toast.new(_('Homebrew detected successfully'))
-            )
-            self.backend.refresh_installed_async()
-            self.installed_page.refresh(self.backend)
-        else:
-            self.toast_overlay.add_toast(
-                Adw.Toast.new(_('Homebrew not found yet'))
-            )
-        return available
+
+        def update_ui(available):
+            self._update_brew_missing_banner()
+            if available:
+                self.toast_overlay.add_toast(
+                    Adw.Toast.new(_('Homebrew detected successfully'))
+                )
+                self.backend.refresh_installed_async()
+                self.installed_page.refresh(self.backend)
+            else:
+                self.toast_overlay.add_toast(
+                    Adw.Toast.new(_('Homebrew not found yet'))
+                )
+            return False
+
+        def detect():
+            available = is_brew_available(refresh_brew_bin())
+            GLib.idle_add(update_ui, available)
+
+        threading.Thread(target=detect, daemon=True).start()

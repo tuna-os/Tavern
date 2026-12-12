@@ -16,9 +16,10 @@ from gi.repository import GLib, Gio
 
 _ = gettext.gettext
 
+from .cache_policy import CATALOG_TTL
 from .logging_util import get_logger, log_timing
 from .package import Package
-from .backend_remote import FORMULA_API, CASK_API
+from .catalog_policy import FORMULA_API, CASK_API
 
 _log = get_logger('backend_ui')
 
@@ -44,16 +45,40 @@ class UiMixin:
         _log.debug('_load_all_thread started')
         self._update_progress(0.0)
         self._update_status(_("Scanning installed packages…"))
-        # Get installed packages first
-        with log_timing('get installed packages', 'backend'):
-            installed_f, installed_c = self._get_installed()
-        self._installed_formulae = installed_f
-        self._installed_casks = installed_c
+        state_db = getattr(self, '_state_db', None)
+        cached_installed, _stale = state_db.get('installed') if state_db is not None else (None, True)
+        if isinstance(cached_installed, dict):
+            self._installed_formulae = set(cached_installed.get('formulae', ()))
+            self._installed_casks = set(cached_installed.get('casks', ()))
+            _log.info(
+                'Seeded installed state from SQLite (formulae=%d, casks=%d)',
+                len(self._installed_formulae), len(self._installed_casks),
+            )
+            GLib.idle_add(self.emit, 'installed-loaded', [])
+            threading.Thread(target=self._refresh_installed_thread, daemon=True).start()
+        else:
+            # Get installed packages synchronously when no SQLite cache exists yet
+            with log_timing('get installed packages', 'backend'):
+                installed_f, installed_c = self._get_installed()
+            self._installed_formulae = installed_f
+            self._installed_casks = installed_c
+            GLib.idle_add(self.emit, 'installed-loaded', [])
         self._update_progress(0.05)
 
-        # Emit installed signal
-        installed_pkgs = []
-        GLib.idle_add(self.emit, 'installed-loaded', installed_pkgs)
+        if state_db is not None:
+            cached_pinned, _stale = state_db.get('pinned')
+            if isinstance(cached_pinned, list):
+                with self._pinned_lock:
+                    self._pinned = set(cached_pinned)
+            cached_outdated, _stale = state_db.get('outdated')
+            if isinstance(cached_outdated, dict):
+                outdated_f = dict(cached_outdated.get('formulae', {}))
+                outdated_c = dict(cached_outdated.get('casks', {}))
+                with self._outdated_lock:
+                    self._outdated_formulae = outdated_f
+                    self._outdated_casks = outdated_c
+                outdated_list = list(outdated_f.items()) + list(outdated_c.items())
+                GLib.idle_add(self.emit, 'outdated-changed', outdated_list)
 
         # Load pinned formulae in the background — the result feeds back into
         # the next `outdated-changed` emission so pinned packages don't show
@@ -64,7 +89,7 @@ class UiMixin:
         self._update_status(_("Loading Homebrew formulae catalog…"))
         self._update_progress(0.08)
         has_cache_f = False
-        data, is_stale = self._load_cached('formulae', max_age=43200)
+        data, is_stale = self._load_cached('formulae', max_age=CATALOG_TTL)
         if data:
             has_cache_f = True
             with log_timing('parse formulae from cache', 'backend'):
@@ -79,7 +104,7 @@ class UiMixin:
         self._update_status(_("Loading Homebrew casks catalog…"))
         self._update_progress(0.15)
         has_cache_c = False
-        data_c, is_stale_c = self._load_cached('casks', max_age=43200)
+        data_c, is_stale_c = self._load_cached('casks', max_age=CATALOG_TTL)
         if data_c:
             has_cache_c = True
             data_c = self._filter_linux_casks(data_c)
@@ -90,20 +115,20 @@ class UiMixin:
             GLib.idle_add(self.emit, 'casks-loaded', self._casks)
             self._update_progress(0.2)
 
-        # If cache is available, instantly enable interaction and scan taps
+        # If cache is available, instantly enable interaction and scan taps in background
         if has_cache_f or has_cache_c:
-            _log.debug('Cache loaded on launch, clearing spinner and scanning taps immediately')
+            _log.debug('Cache loaded on launch, clearing spinner immediately and scanning taps in background')
             self._update_progress(0.9)
+            GLib.idle_add(self._set_loading_false)
             self._load_tap_packages()
             self._update_progress(0.95)
-            GLib.idle_add(self._set_loading_false)
 
         # Fetch formulae in background if missing or stale
         if not has_cache_f or is_stale:
             _log.debug('Formulae cache missing or stale, refreshing…')
             with self._refresh_lock:
                 # Double check if cache is still missing or stale after acquiring the lock
-                double_check_data, double_check_stale = self._load_cached('formulae', max_age=43200)
+                double_check_data, double_check_stale = self._load_cached('formulae', max_age=CATALOG_TTL)
                 if double_check_data and not double_check_stale:
                     _log.debug('Formulae cache was refreshed by another thread, loading from cache')
                     self._formulae = [
@@ -134,7 +159,7 @@ class UiMixin:
             _log.debug('Casks cache missing or stale, refreshing…')
             with self._refresh_lock:
                 # Double check if cache is still missing or stale after acquiring the lock
-                double_check_data, double_check_stale = self._load_cached('casks', max_age=43200)
+                double_check_data, double_check_stale = self._load_cached('casks', max_age=CATALOG_TTL)
                 if double_check_data and not double_check_stale:
                     _log.debug('Casks cache was refreshed by another thread, loading from cache')
                     

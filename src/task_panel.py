@@ -106,13 +106,17 @@ class TavernTaskRow(Gtk.ListBoxRow):
 
         outer.append(info)
 
-        self._cancel_button = Gtk.Button(icon_name='process-stop-symbolic')
-        self._cancel_button.set_tooltip_text('Cancel task')
+        self._cancel_button = Gtk.Button(icon_name='process-stop-symbolic', valign=Gtk.Align.CENTER)
+        self._cancel_button.add_css_class('flat')
+        self._cancel_button.set_tooltip_text(_('Cancel Task'))
         self._cancel_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], ['Cancel task'])
+            [Gtk.AccessibleProperty.LABEL], [_('Cancel task')])
         self._cancel_button.connect('clicked', self._on_cancel_clicked)
         outer.append(self._cancel_button)
-        output_button = Gtk.Button(icon_name='text-x-generic-symbolic', tooltip_text=_('View task output'))
+        output_button = Gtk.Button(icon_name='text-x-generic-symbolic', tooltip_text=_('View Task Output'),
+                                   valign=Gtk.Align.CENTER)
+        output_button.add_css_class('flat')
+        output_button.update_property([Gtk.AccessibleProperty.LABEL], [_('View task output')])
         output_button.connect('clicked', self._show_output)
         outer.append(output_button)
 
@@ -181,18 +185,18 @@ class TavernTaskRow(Gtk.ListBoxRow):
         # Pill section
         self._pill_revealer.set_reveal_child(not running)
         if pending:
-            self._pill.set_label('In Queue')
+            self._pill.set_label(_('In Queue'))
             self._set_pill_style('pill-waiting')
         elif done:
-            self._pill.set_label('Done')
+            self._pill.set_label(_('Done'))
             self._set_pill_style('pill-done')
         elif failed:
-            self._pill.set_label('Failed')
+            self._pill.set_label(_('Failed'))
             self._set_pill_style('pill-error')
             if t.error_detail:
                 self.set_tooltip_text(t.error_detail)
         elif cancelled:
-            self._pill.set_label('Cancelled')
+            self._pill.set_label(_('Cancelled'))
             self._set_pill_style('pill-waiting')
 
         # Right indicator

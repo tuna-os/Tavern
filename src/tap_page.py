@@ -1,41 +1,47 @@
 # tap_page.py - Tap browser page with add/remove support and org avatars
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
 import threading
-from urllib.request import Request, urlopen
 
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
-from gi.repository import Adw, Gtk, GObject, GLib, GdkPixbuf, Gdk
+from gi.repository import Adw, Gtk, GObject, GLib, Gdk
 from .package_tile import TavernPackageTile, clear_flow
 from .logging_util import get_logger
 
 _log = get_logger('tap_page')
+_ = gettext.gettext
 
 # ── Avatar fetch helper ──────────────────────────────────────────────────────
 
-def _fetch_avatar_pixbuf(github_user, size=48):
-    """Fetch a GitHub user/org avatar; returns a square GdkPixbuf or None."""
-    url = f'https://github.com/{github_user}.png?size={size * 2}'
-    try:
-        req = Request(url, headers={'User-Agent': 'Tavern/0.1'})
-        with urlopen(req, timeout=8) as resp:
-            data = resp.read()
-        loader = GdkPixbuf.PixbufLoader()
-        loader.write(data)
-        loader.close()
-        pb = loader.get_pixbuf()
-        if pb:
-            return pb.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
-    except Exception as e:
-        _log.debug('Avatar fetch failed for %s: %s', github_user, e)
-    return None
+def _fetch_avatar_pixbuf(backend, github_user, size=48):
+    """Fetch an avatar through the backend; returns a GdkPixbuf or None.
+
+    The page does no network I/O itself (docs/ARCHITECTURE.md): the backend
+    owns the request.
+    """
+    fetch = getattr(backend, 'fetch_avatar_pixbuf', None)
+    if fetch is None:
+        return None
+    return fetch(github_user, size=size)
 
 
 # ── "Add Tap" dialog ─────────────────────────────────────────────────────────
 
+def _popular_tap_row(tap_name, desc):
+    """Row for one tap from the GitHub search.
+
+    The repository owner writes the name and the description, so the row
+    shows them as text and does not read them as Pango markup.
+    """
+    row = Adw.ActionRow(use_markup=False)
+    row.set_title(tap_name)
+    row.set_subtitle(desc or tap_name)
+    row._tap_name = tap_name
+    return row
 
 
 # ── Page widget ──────────────────────────────────────────────────────────────
@@ -153,7 +159,7 @@ class TavernTapPage(Adw.Bin):
         trust_icon = Gtk.Image(icon_name='changes-prevent-symbolic', pixel_size=14)
         trust_icon.set_valign(Gtk.Align.CENTER)
         trust_icon.set_visible(False)
-        trust_icon.set_tooltip_text('Loading trust status…')
+        trust_icon.set_tooltip_text(_('Loading trust status…'))
         row.add_suffix(trust_icon)
         row._trust_icon = trust_icon
 
@@ -174,13 +180,13 @@ class TavernTapPage(Adw.Bin):
         trusted = tap_info.get('trusted')
         if trusted is True:
             trust_icon.set_from_icon_name('security-high-symbolic')
-            trust_icon.set_tooltip_text('Tap trusted')
+            trust_icon.set_tooltip_text(_('Tap trusted'))
             trust_icon.add_css_class('success')
             trust_icon.remove_css_class('warning')
             trust_icon.set_visible(True)
         elif trusted is False:
             trust_icon.set_from_icon_name('changes-prevent-symbolic')
-            trust_icon.set_tooltip_text('Tap not trusted — packages may be unavailable')
+            trust_icon.set_tooltip_text(_('Tap not trusted — packages may be unavailable'))
             trust_icon.add_css_class('warning')
             trust_icon.remove_css_class('success')
             trust_icon.set_visible(True)
@@ -195,7 +201,7 @@ class TavernTapPage(Adw.Bin):
             return
 
         def _thread():
-            pb = _fetch_avatar_pixbuf(gh_user, size=36)
+            pb = _fetch_avatar_pixbuf(self._backend, gh_user, size=36)
             texture = Gdk.Texture.new_for_pixbuf(pb) if pb else None
             self._avatar_cache[gh_user] = texture
             if texture:
@@ -284,10 +290,10 @@ class TavernTapPage(Adw.Bin):
 
         # ── Build dialog ──────────────────────────────────────────────────────
         dialog = Adw.AlertDialog()
-        dialog.set_heading('Add Homebrew Tap')
-        dialog.set_body('Select a popular tap or enter one manually.')
-        dialog.add_response('cancel', 'Cancel')
-        dialog.add_response('add', 'Add')
+        dialog.set_heading(_('Add Homebrew Tap'))
+        dialog.set_body(_('Select a popular tap or enter one manually.'))
+        dialog.add_response('cancel', _('Cancel'))
+        dialog.add_response('add', _('Add'))
         dialog.set_response_appearance('add', Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response('add')
         dialog.set_close_response('cancel')
@@ -295,7 +301,7 @@ class TavernTapPage(Adw.Bin):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         root.set_size_request(360, -1)
 
-        pop_label = Gtk.Label(label='Popular Taps', xalign=0)
+        pop_label = Gtk.Label(label=_('Popular Taps'), xalign=0)
         pop_label.add_css_class('heading')
         root.append(pop_label)
 
@@ -318,7 +324,7 @@ class TavernTapPage(Adw.Bin):
         spinner = Adw.Spinner()
         spinner.set_size_request(28, 28)
         loading_box.append(spinner)
-        lbl = Gtk.Label(label='Fetching popular taps…')
+        lbl = Gtk.Label(label=_('Fetching popular taps…'))
         lbl.add_css_class('dim-label')
         lbl.add_css_class('caption')
         loading_box.append(lbl)
@@ -336,7 +342,7 @@ class TavernTapPage(Adw.Bin):
         sep.set_margin_top(4)
         root.append(sep)
 
-        manual_label = Gtk.Label(label='Or enter a tap manually (user/repo):', xalign=0)
+        manual_label = Gtk.Label(label=_('Or enter a tap manually (user/repo):'), xalign=0)
         manual_label.add_css_class('caption')
         manual_label.add_css_class('dim-label')
         root.append(manual_label)
@@ -352,7 +358,7 @@ class TavernTapPage(Adw.Bin):
         def on_taps_fetched(taps):
             if not taps:
                 no_row = Adw.ActionRow()
-                no_row.set_title('No results — enter a tap manually below')
+                no_row.set_title(_('No results — enter a tap manually below'))
                 no_row.set_sensitive(False)
                 tap_listbox.append(no_row)
             else:
@@ -367,10 +373,7 @@ class TavernTapPage(Adw.Bin):
                     gh_user  = info['gh_user']
                     desc     = info.get('desc', '')
 
-                    row = Adw.ActionRow()
-                    row.set_title(tap_name)
-                    row.set_subtitle(desc or tap_name)
-                    row._tap_name = tap_name
+                    row = _popular_tap_row(tap_name, desc)
 
                     avatar = Adw.Avatar(size=36, text=gh_user, show_initials=True)
                     avatar.set_valign(Gtk.Align.CENTER)
@@ -386,7 +389,7 @@ class TavernTapPage(Adw.Bin):
                     tap_listbox.append(row)
 
                     def _fetch_av(user=gh_user, av=avatar):
-                        pb = _fetch_avatar_pixbuf(user, size=36)
+                        pb = _fetch_avatar_pixbuf(self._backend, user, size=36)
                         if pb:
                             texture = Gdk.Texture.new_for_pixbuf(pb)
                             GLib.idle_add(av.set_custom_image, texture)
@@ -451,14 +454,14 @@ class TavernTapPage(Adw.Bin):
     def _show_trust_dialog(self, tap_name):
         """Show confirmation dialog before trusting and adding a tap."""
         dialog = Adw.AlertDialog()
-        dialog.set_heading('Trust This Tap?')
+        dialog.set_heading(_('Trust This Tap?'))
         dialog.set_body(
             f'Homebrew requires explicit trust for third-party tap "{tap_name}" '
             f'before its code can run.\n\n'
             f'Only trust taps from sources you know and trust.'
         )
-        dialog.add_response('cancel', 'Cancel')
-        dialog.add_response('trust', 'Trust and Add')
+        dialog.add_response('cancel', _('Cancel'))
+        dialog.add_response('trust', _('Trust and Add'))
         dialog.set_response_appearance('trust', Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response('cancel')
         dialog.set_close_response('cancel')
@@ -512,17 +515,17 @@ class TavernTapPage(Adw.Bin):
                     break
 
         dialog = Adw.AlertDialog()
-        dialog.set_heading('Remove Tap')
+        dialog.set_heading(_('Remove Tap'))
         dialog.set_body(
             f'Remove tap "{tap_name}"?\n\n'
             'Packages from this tap will no longer be available to install.'
         )
-        dialog.add_response('cancel', 'Cancel')
+        dialog.add_response('cancel', _('Cancel'))
 
         if tap_trusted is True:
-            dialog.add_response('untrust', 'Remove Trust Only')
+            dialog.add_response('untrust', _('Remove Trust Only'))
 
-        dialog.add_response('remove', 'Remove')
+        dialog.add_response('remove', _('Remove'))
         dialog.set_response_appearance('remove', Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response('cancel')
         dialog.set_close_response('cancel')

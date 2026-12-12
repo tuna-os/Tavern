@@ -3,7 +3,100 @@
 
 """Transform package README data into details-page presentation values."""
 
+import re
+from urllib.parse import urlparse
+
 from gi.repository import GLib
+
+# README text is untrusted. The document may not load anything except https
+# images, and may not submit forms or change its base URI.
+README_CSP = (
+    "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; "
+    "form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'"
+)
+
+# Raw HTML elements that load subresources, navigate, or restyle the page.
+_BLOCKED_ELEMENTS = 'script|iframe|object|embed|form|style|noscript|svg|math|template'
+# A blocked element is the text from an opening tag to the first closing tag
+# of the same name. The two ends are found apart. One pattern for the whole
+# element reads the rest of the text again from each opening tag that has no
+# closing tag, and that time grows with the square of the size.
+_BLOCKED_OPEN = re.compile(r'<\s*(' + _BLOCKED_ELEMENTS + r')\b', re.IGNORECASE)
+_BLOCKED_CLOSE = re.compile(r'<\s*/\s*(' + _BLOCKED_ELEMENTS + r')\s*>', re.IGNORECASE)
+# The optional slash has one place. With white space on both sides of an
+# optional slash, a long run of spaces after "<" can split in every way.
+_BLOCKED_SINGLE = re.compile(
+    r'<\s*(?:/\s*)?(' + _BLOCKED_ELEMENTS + r'|'
+    r'meta|link|base|frame|frameset|applet|input|button|textarea|select)\b[^>]*>?',
+    re.IGNORECASE,
+)
+# Text can hide one element in the name of another, so removal can make a new
+# element. Normal HTML needs one pass. The limit keeps the time linear for
+# text with thousands of layers; the single-tag pass removes what is left.
+_ELEMENT_PASSES = 4
+
+_EXTERNAL_SCHEMES = frozenset({'http', 'https', 'mailto'})
+
+
+def _same_name(name):
+    """Fold a tag name the way the patterns compare it: one letter at a time."""
+    return ''.join(letter.lower()[:1] for letter in name)
+
+
+def _strip_blocked_elements(html):
+    """Remove each blocked element. Read the text once."""
+    closings = {}
+    for match in _BLOCKED_CLOSE.finditer(html):
+        closings.setdefault(_same_name(match.group(1)), []).append(match.span())
+    if not closings:
+        return html
+
+    next_closing = dict.fromkeys(closings, 0)
+    kept = []
+    kept_from = 0
+    pos = 0
+    while True:
+        opening = _BLOCKED_OPEN.search(html, pos)
+        if opening is None:
+            break
+        pos = opening.end()
+        name = _same_name(opening.group(1))
+        spans = closings.get(name)
+        if spans is None:
+            continue
+        # The search position only moves forward, so each list is read once.
+        index = next_closing[name]
+        while index < len(spans) and spans[index][0] < pos:
+            index += 1
+        next_closing[name] = index
+        if index == len(spans):
+            continue
+        kept.append(html[kept_from:opening.start()])
+        kept_from = pos = spans[index][1]
+    if not kept:
+        return html
+    kept.append(html[kept_from:])
+    return ''.join(kept)
+
+
+def strip_unsafe_html(html):
+    """Remove raw HTML elements that could load content or navigate."""
+    for _pass in range(_ELEMENT_PASSES):
+        stripped = _strip_blocked_elements(html)
+        if stripped is html:
+            break
+        html = stripped
+    # A space takes the place of each tag. With nothing in its place, the text
+    # on the two sides joins: ``<me<meta>ta ...>`` becomes a new ``<meta>``.
+    return _BLOCKED_SINGLE.sub(' ', html)
+
+
+def is_external_link_allowed(uri):
+    """True only for http(s)/mailto links that may be handed to the launcher."""
+    try:
+        return urlparse(uri or '').scheme.lower() in _EXTERNAL_SCHEMES
+    except ValueError:
+        return False
 
 
 class ReadmeRenderer:
@@ -55,6 +148,7 @@ class ReadmeRenderer:
                 extensions=['fenced_code', 'tables', 'nl2br'],
                 output_format='html5',
             )
+            html_body = strip_unsafe_html(html_body)
         except Exception:
             # Keep the existing safe fallback when python-markdown is absent.
             escaped = GLib.markup_escape_text(text)
@@ -66,6 +160,7 @@ class ReadmeRenderer:
 <!doctype html>
 <html>
   <head>
+    <meta http-equiv="Content-Security-Policy" content="{README_CSP}" />
     <meta charset="utf-8" />
     <style>
       html, body {{

@@ -1,7 +1,7 @@
 name: Screenshots
 
 # Photographs the app as it actually ships: installs the published Flatpak
-# from the tuna-os remote and captures that. No build, and the image shows the
+# from FlatPark and captures that. No build, and the image shows the
 # artifact users install, so a packaging regression surfaces as a broken
 # screenshot rather than only as a bug report.
 on:
@@ -24,7 +24,9 @@ jobs:
     # job container does not have.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Flatpak
         run: |
@@ -34,15 +36,16 @@ jobs:
       - name: Install the published app
         run: |
           # Flathub too: the app's runtime (org.gnome.Platform) lives there,
-          # and the tuna-os remote carries only the apps.
+          # and FlatPark carries only the apps. TunaOS does not use the old
+          # tuna-os remote (tunaos.org/flatpak).
           flatpak remote-add --user --if-not-exists \
             flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak remote-add --user --if-not-exists \
-            tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-          flatpak install --user -y tuna-os org.tunaos.tavern
+            flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+          flatpak install --user -y flatpark org.tunaos.tavern
           flatpak info --user org.tunaos.tavern
 
-      - uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@9b8dada28499f53016f20b689fe46f1f31e0dd79 # main
+      - uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
         with:
           # --socket=x11 so the sandbox can see the Xvfb the action started.
           # Homebrew is absent on the runner, so this shows whatever Tavern
@@ -55,7 +58,7 @@ jobs:
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: screenshots
           path: docs/screenshots/

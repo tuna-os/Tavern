@@ -51,11 +51,11 @@ template $TavernTapPage: Adw.Bin {
 
             Box {
               orientation: horizontal;
-              margin-start: 16;
-              margin-end: 8;
-              margin-top: 8;
-              margin-bottom: 8;
-              spacing: 4;
+              margin-start: 12;
+              margin-end: 6;
+              margin-top: 6;
+              margin-bottom: 6;
+              spacing: 6;
 
               Label {
                 label: _("Taps");
@@ -69,6 +69,10 @@ template $TavernTapPage: Adw.Bin {
                 icon-name: "list-add-symbolic";
                 tooltip-text: _("Add Tap");
 
+                accessibility {
+                  label: _("Add tap");
+                }
+
                 styles ["flat", "circular"]
               }
 
@@ -76,6 +80,10 @@ template $TavernTapPage: Adw.Bin {
                 icon-name: "list-remove-symbolic";
                 tooltip-text: _("Remove Selected Tap");
                 sensitive: false;
+
+                accessibility {
+                  label: _("Remove selected tap");
+                }
 
                 styles ["flat", "circular"]
               }

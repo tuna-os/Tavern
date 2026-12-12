@@ -7,10 +7,6 @@
   transition: background-color 100ms ease, box-shadow 100ms ease;
 }
 
-.package-tile label {
-  color: @window_fg_color;
-}
-
 .package-tile:hover {
   background-color: alpha(@window_fg_color, 0.05);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
@@ -33,7 +29,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   background-color: alpha(@accent_bg_color, 0.18);
-  color: @accent_fg_color;
+  color: @accent_color;
   margin-top: 1px;
 }
 
@@ -53,7 +49,7 @@
 }
 
 .font-preview-card {
-  padding: 16px;
+  padding: 18px;
 }
 
 .cask-badge {
@@ -86,24 +82,12 @@
 }
 
 
-/* Status colours for task indicators */
-.success {
-  color: @success_color;
-}
-
-.error {
-  color: @error_color;
-}
-
-.warning {
-  color: @warning_color;
-}
-
+/* .success, .error and .warning come from libadwaita; do not redefine them. */
 
 /* ===== pill buttons ===== */
 .medium-pill {
   border-radius: 999px;
-  padding: 4px 18px;
+  padding: 4px 12px;
   font-weight: 600;
   min-height: 32px;
   transition: all 200ms ease;
@@ -117,36 +101,33 @@ button.medium-pill:active {
   transform: scale(0.95);
 }
 
-/* ===== Tap pills ===== */
-.pill {
+/* ===== Status pills (labels) =====
+   Not named .pill: libadwaita owns .pill for buttons, and redefining it here
+   washed out every suggested/toggle pill button. */
+.status-pill {
   background-color: alpha(@accent_bg_color, 0.15);
-  color: @accent_fg_color;
+  color: @accent_color;
   border-radius: 999px;
   padding: 6px 12px;
   border: 1px solid alpha(@accent_bg_color, 0.3);
 }
 
-.pill.success {
+.status-pill.success {
   background-color: alpha(@success_color, 0.15);
   color: @success_color;
   border-color: alpha(@success_color, 0.3);
 }
 
-.pill.error {
+.status-pill.warning {
+  background-color: alpha(@warning_color, 0.15);
+  color: @warning_color;
+  border-color: alpha(@warning_color, 0.3);
+}
+
+.status-pill.error {
   background-color: alpha(@error_color, 0.15);
   color: @error_color;
   border-color: alpha(@error_color, 0.3);
-}
-
-/* Ensure suggested and destructive action buttons always have white text */
-button.suggested-action,
-button.suggested-action.pill {
-  color: #ffffff;
-}
-
-button.destructive-action,
-button.destructive-action.pill {
-  color: #ffffff;
 }
 
 /* ===== Failed flatpak tiles ===== */

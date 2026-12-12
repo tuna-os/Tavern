@@ -1,4 +1,4 @@
-"""GTK presentation for read-only Homebrew diagnostics."""
+"""GTK presentation and queued fixes for Homebrew diagnostics."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import gettext
@@ -6,27 +6,10 @@ import threading
 
 from gi.repository import Adw, GLib, Gtk
 
-from .doctor import DoctorService, severity_groups, select_after_reload
-from .brew_commands import run_read, transcript
+from .doctor import DoctorService, run_doctor, severity_groups, select_after_reload
+from .external_links import web_link_button
 
 _ = gettext.gettext
-
-
-def _run_doctor():
-    from .brew_env import is_brew_available
-    if not is_brew_available():
-        from .doctor import DoctorError
-        raise DoctorError(_('Homebrew is not installed.'))
-    result = run_read(('doctor', '--json'), timeout=60)
-    if result.returncode and any(message in transcript(result).lower() for message in
-                                ('invalid option: --json', 'unknown option: --json')):
-        # Pre-7 Homebrew: warnings are printed to stderr in the text format.
-        result = run_read(('doctor',), timeout=60)
-        result.stdout = transcript(result)
-        result.stderr = ''
-    else:
-        result.doctor_json = True
-    return result
 
 
 @Gtk.Template(resource_path='/org.tunaos.tavern/doctor-page.ui')
@@ -50,19 +33,48 @@ class TavernDoctorPage(Adw.Bin):
     config_button = Gtk.Template.Child()
     sidebar_box = Gtk.Template.Child()
     sidebar_separator = Gtk.Template.Child()
+    fix_all_banner = Gtk.Template.Child()
 
-    def __init__(self, service=None, **kwargs):
+    def __init__(self, service=None, task_manager=None, runner=None, **kwargs):
         super().__init__(**kwargs)
-        self._service = service if service is not None else DoctorService(_run_doctor)
+        # PageFactory.wire_pages supplies the brew read runner; UI modules do
+        # not run brew themselves (tests/test_dependency_boundaries.py).
+        self._runner = runner
+        self._service = service if service is not None else DoctorService(
+            lambda: run_doctor(self._runner))
         self._report = None
         self._busy = False
         self._rows = {}
+        self._task_manager = task_manager
+        self._fix_tasks = {}
+        self._fix_widgets = {}
+        self._refresh_pending = False
         self.run_button.connect('clicked', lambda _button: self.refresh(force=True))
         self.copy_button.connect('clicked', self._copy_output)
         self.config_button.connect('clicked', self._show_config)
         self.connect('map', lambda _page: self.refresh())
         self.findings_list.connect('row-selected', self._on_row_selected)
+        if hasattr(self, 'fix_all_banner') and self.fix_all_banner is not None:
+            self.fix_all_banner.connect('button-clicked', self._on_fix_all_clicked)
         self._render_detail(None)
+
+    def set_runner(self, runner):
+        self._runner = runner
+
+    def set_state_db(self, state_db):
+        if hasattr(self._service, 'set_state_db'):
+            self._service.set_state_db(state_db)
+
+    def prewarm(self):
+        """Run or load the doctor report in the background on app startup."""
+        if self._busy or self._report is not None:
+            return
+        self.refresh(force=False)
+
+    def set_task_manager(self, task_manager):
+        self._task_manager = task_manager
+        for key in self._fix_widgets:
+            self._update_fix(key)
 
     def refresh(self, force=False):
         if self._busy:
@@ -72,6 +84,10 @@ class TavernDoctorPage(Adw.Bin):
         self.spinner.start()
         self.error_label.set_visible(False)
         self.status_label.set_label(_('Re-checking…') if self._report else _('Running brew doctor…'))
+        if self._report is None:
+            self.sidebar_box.set_visible(False)
+            self.sidebar_separator.set_visible(False)
+            self.detail_placeholder.set_label(_('Running brew doctor…'))
 
         def worker():
             try:
@@ -85,6 +101,10 @@ class TavernDoctorPage(Adw.Bin):
 
     def _complete(self, report, error):
         self._busy = False
+        if self._refresh_pending:
+            self._refresh_pending = False
+            self.refresh(force=True)
+            return False
         self.spinner.stop()
         self.run_button.set_sensitive(True)
         self.run_button.set_label(_('Run Again'))
@@ -92,6 +112,10 @@ class TavernDoctorPage(Adw.Bin):
             self.status_label.set_label(
                 _('Check failed — previous report shown') if self._report else _('The check could not be completed')
             )
+            if self._report is None:
+                self.sidebar_box.set_visible(False)
+                self.sidebar_separator.set_visible(False)
+                self.detail_placeholder.set_label(_('Ready to check'))
             self.error_label.set_label(error)
             self.error_label.set_visible(True)
             return False
@@ -106,6 +130,7 @@ class TavernDoctorPage(Adw.Bin):
         self.raw_view.get_buffer().set_text(report.raw_output)
         self.raw_expander.set_visible(True)
         self.copy_button.set_sensitive(bool(report.raw_output))
+        self._update_fix_all_banner(report)
         self._build_list(report)
         return False
 
@@ -170,6 +195,7 @@ class TavernDoctorPage(Adw.Bin):
         self._render_detail(self._rows.get(row) if row is not None else None)
 
     def _clear_detail_blocks(self):
+        self._fix_widgets.clear()
         while child := self.detail_blocks.get_first_child():
             self.detail_blocks.remove(child)
 
@@ -225,21 +251,27 @@ class TavernDoctorPage(Adw.Bin):
 
                     card.append(inner)
 
-                    if step.needs_admin:
-                        admin_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                        admin_box.set_margin_start(14)
-                        admin_box.set_margin_bottom(8)
-                        admin_icon = Gtk.Image.new_from_icon_name('dialog-warning-symbolic')
-                        admin_icon.add_css_class('warning')
-                        admin_box.append(admin_icon)
-                        admin_lbl = Gtk.Label(
-                            label=_('Requires administrator privileges — run in Terminal'),
-                            xalign=0.0,
+                    if block.is_runnable:
+                        self._add_fix_controls(inner, card, block)
+                        auto_note = Gtk.Label(
+                            label=_('Tavern can run this safe Homebrew fix for you automatically.'),
+                            xalign=0.0, wrap=True,
                         )
-                        admin_lbl.add_css_class('caption')
-                        admin_lbl.add_css_class('warning')
-                        admin_box.append(admin_lbl)
-                        card.append(admin_box)
+                        auto_note.add_css_class('caption')
+                        auto_note.add_css_class('dim-label')
+                        auto_note.set_margin_start(14)
+                        auto_note.set_margin_end(14)
+                        auto_note.set_margin_bottom(8)
+                        card.append(auto_note)
+                    else:
+                        note = (_('Requires administrator privileges — copy and run in Terminal')
+                                if step.needs_admin else _('Run in Terminal — copy this command'))
+                        label = Gtk.Label(label=note, xalign=0.0, wrap=True)
+                        label.add_css_class('caption')
+                        label.set_margin_start(14)
+                        label.set_margin_end(14)
+                        label.set_margin_bottom(8)
+                        card.append(label)
 
                     self.detail_blocks.append(card)
 
@@ -273,12 +305,93 @@ class TavernDoctorPage(Adw.Bin):
                             subtitle=_('Action required') if link.role == 'action' else _('Reference documentation'),
                             use_markup=False,
                         )
-                        link_btn = Gtk.LinkButton.new_with_label(link.url, _('Open'))
+                        link_btn = web_link_button(link.url, _('Open'))
                         link_btn.set_valign(Gtk.Align.CENTER)
                         row.add_suffix(link_btn)
                         link_list.append(row)
 
                     self.detail_blocks.append(link_list)
+
+    def _add_fix_controls(self, inner, card, block):
+        key = block.runnable_step.display_command
+        button = Gtk.Button(label=_('Fix'), valign=Gtk.Align.CENTER)
+        button.add_css_class('suggested-action')
+        button.add_css_class('pill')
+        button.connect('clicked', lambda _button: self._submit_fix(block))
+        inner.append(button)
+        spinner = Gtk.Spinner()
+        inner.append(spinner)
+        status = Gtk.Label(xalign=0.0, wrap=True, selectable=True)
+        status.set_margin_start(14)
+        status.set_margin_end(14)
+        status.set_margin_bottom(8)
+        card.append(status)
+        progress = Gtk.ProgressBar()
+        card.append(progress)
+        self._fix_widgets.setdefault(key, []).append((button, spinner, status, progress))
+        self._update_fix(key)
+
+    def _update_fix(self, key):
+        task = self._fix_tasks.get(key)
+        active = task is not None and task.is_active
+        for button, spinner, status, progress in self._fix_widgets.get(key, ()):
+            button.set_sensitive(self._task_manager is not None and not active)
+            spinner.set_spinning(active)
+            spinner.set_visible(active)
+            progress.set_visible(active)
+            progress.set_fraction(task.progress if task is not None else 0.0)
+            text = (task.error_detail or task.status_text) if task is not None else ''
+            status.set_label(text)
+            status.set_visible(bool(text))
+            if task is not None and task.error_detail:
+                status.add_css_class('error')
+            else:
+                status.remove_css_class('error')
+
+    def _update_fix_all_banner(self, report):
+        if not hasattr(self, 'fix_all_banner') or self.fix_all_banner is None:
+            return
+        runnable_count = sum(1 for issue in report.issues if issue.is_runnable) if report else 0
+        if runnable_count == 1:
+            self.fix_all_banner.set_title(_('1 issue can be fixed automatically'))
+        elif runnable_count > 1:
+            self.fix_all_banner.set_title(_('{count} issues can be fixed automatically').format(count=runnable_count))
+        self.fix_all_banner.set_revealed(runnable_count > 0 and self._task_manager is not None)
+
+    def _on_fix_all_clicked(self, _banner):
+        if self._report is None or self._task_manager is None:
+            return
+        for issue in self._report.issues:
+            for block in issue.blocks:
+                if block.is_runnable:
+                    self._submit_fix(block)
+
+    def _submit_fix(self, block):
+        # Recheck the parser's rule at the action boundary, including multi-step blocks.
+        if not block.is_runnable or self._task_manager is None:
+            return
+        step = block.runnable_step
+        key = step.display_command
+        previous = self._fix_tasks.get(key)
+        if previous is not None and previous.is_active:
+            return
+        task = self._task_manager.submit_command(step.arguments, title=key)
+        task.operation = key
+        self._fix_tasks[key] = task
+        changed = task.connect('notify', lambda *_args: self._update_fix(key))
+
+        def finished(task, success):
+            task.disconnect(changed)
+            task.disconnect(done)
+            self._update_fix(key)
+            if success:
+                if self._busy:
+                    self._refresh_pending = True
+                else:
+                    self.refresh(force=True)
+
+        done = task.connect('finished', finished)
+        self._update_fix(key)
 
     def _render_detail(self, issue):
         if issue is None:
@@ -328,4 +441,5 @@ class TavernDoctorPage(Adw.Bin):
         from .command_dialog import show_command
         show_command(self.get_root(), _('Homebrew Configuration'),
                      _('Includes platform and sandbox diagnostics, including Landlock when available. '
-                       'Review local paths and account details before sharing.'), args=('config',))
+                       'Review local paths and account details before sharing.'), args=('config',),
+                     runner=self._runner)

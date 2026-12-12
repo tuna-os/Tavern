@@ -11,6 +11,7 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk
 from .window import TavernWindow
+from .cache_policy import CATALOG_BACKGROUND_REFRESH_AGE
 from .logging_util import get_logger
 
 _ = gettext.gettext
@@ -32,7 +33,7 @@ class TavernApplication(Adw.Application):
         self._package_to_open = None
         self._tap_to_open = None
         self._brewfile_to_open = None
-        
+        self._backend = None
 
         self.create_action('quit', lambda *_: self.quit(), ['<primary>q'])
         self.create_action('about', self._on_about_action)
@@ -47,11 +48,26 @@ class TavernApplication(Adw.Application):
 
         _log.debug('TavernApplication created  version=%s', version)
 
+    def get_backend(self):
+        """Return the shared BrewBackend instance, creating it if needed."""
+        if self._backend is None:
+            from .backend import BrewBackend
+            self._backend = BrewBackend()
+        return self._backend
+
     # ── Startup & Background Cache Refresher Worker ─────────────────
     def do_startup(self):
         """Initialize the background service worker once on startup."""
         Adw.Application.do_startup(self)
         self.start_background_refresher()
+
+    def do_shutdown(self):
+        """Clean up application-owned backend resources on shutdown."""
+        _log.info('TavernApplication shutting down')
+        if self._backend is not None:
+            self._backend.shutdown()
+            self._backend = None
+        Adw.Application.do_shutdown(self)
 
     def start_background_refresher(self):
         """Start a periodic background worker to keep the package cache fresh."""
@@ -73,12 +89,13 @@ class TavernApplication(Adw.Application):
         cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
         cache_path = os.path.join(cache_dir, 'formulae.json')
         
-        # Check if cache is stale (older than 4 hours for background worker)
+        # Skip the refresh while the catalog is newer than the background age.
+        # refresh_cache_files() checks the same age again under its lock.
         needs_refresh = True
         if os.path.exists(cache_path):
             try:
                 age = GLib.get_real_time() / 1e6 - os.path.getmtime(cache_path)
-                if age < 14400: # 4 hours
+                if age < CATALOG_BACKGROUND_REFRESH_AGE:
                      needs_refresh = False
                      _log.debug('Cache is fresh (age=%.0fs), skipping background refresh', age)
             except Exception as e:
@@ -87,8 +104,7 @@ class TavernApplication(Adw.Application):
         if needs_refresh:
             _log.info('Cache is stale, performing background refresh of Homebrew metadata...')
             try:
-                from .backend import BrewBackend
-                backend = BrewBackend()
+                backend = self.get_backend()
                 backend.refresh_cache_files()
                 _log.info('Background cache refresh completed successfully!')
             except Exception as e:

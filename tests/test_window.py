@@ -113,15 +113,15 @@ def test_window_workflows(tmp_path, monkeypatch):
     win._on_task_added(win.task_manager, task1)
     
     # Trigger task-finished success (install)
-    win._on_task_finished(win.task_manager, MockTask(pkg_rg, 'install', TaskStatus.COMPLETED))
+    win.task_manager.emit('task-finished', MockTask(pkg_rg, 'install', TaskStatus.COMPLETED))
     assert backend_reload_calls == [True]
     # Trigger task-finished success (uninstall)
     win.task_manager.active_count = 1
-    win._on_task_finished(win.task_manager, MockTask(pkg_rg, 'uninstall', TaskStatus.COMPLETED))
+    win.task_manager.emit('task-finished', MockTask(pkg_rg, 'uninstall', TaskStatus.COMPLETED))
     assert backend_reload_calls == [True]
     # Trigger task-finished success (upgrade)
     win.task_manager.active_count = 0
-    win._on_task_finished(win.task_manager, MockTask(pkg_rg, 'upgrade', TaskStatus.COMPLETED))
+    win.task_manager.emit('task-finished', MockTask(pkg_rg, 'upgrade', TaskStatus.COMPLETED))
     assert backend_reload_calls == [True, True]
     # Trigger task-finished failed
     win._on_task_finished(win.task_manager, MockTask(pkg_rg, 'install', TaskStatus.FAILED))
@@ -136,20 +136,8 @@ def test_window_workflows(tmp_path, monkeypatch):
     task_conflict.conflict_info = {'installed_tap': 'user/tap', 'target_tap': 'homebrew/core'}
     win._on_task_finished(win.task_manager, task_conflict)
     
-    # Trigger ambiguous tap row response
     dialog_mock = Adw.AlertDialog()
-    class MockRow:
-        def __init__(self, val):
-            self._qualified = val
-    class MockListBox:
-        def __init__(self, row):
-            self._row = row
-        def get_selected_row(self):
-            return self._row
-            
-    win._on_ambiguous_tap_response(dialog_mock, 'install', MockListBox(MockRow('user/tap/ripgrep')), pkg_rg)
-    win._on_ambiguous_tap_response(dialog_mock, 'cancel', None, pkg_rg)
-    
+
     # Trigger conflict resolution responses
     win._on_conflict_resolution(dialog_mock, 'switch', task_conflict)
     win._on_conflict_resolution(dialog_mock, 'cancel', task_conflict)
@@ -184,12 +172,12 @@ def test_window_workflows(tmp_path, monkeypatch):
     
     # Test backend loading changed
     win.backend.loading = False
-    win._package_to_open = 'ripgrep'
+    win.deeplink_router.package_to_open = 'ripgrep'
     win._on_backend_loading_changed(win.backend, None)
     
     # Test _check_deeplink
-    win._package_to_open = 'firefox'
-    win._tap_to_open = 'hanthor/tap'
+    win.deeplink_router.package_to_open = 'firefox'
+    win.deeplink_router.tap_to_open = 'hanthor/tap'
     win._check_deeplink()
     
     # Test open_tap_by_name (should return False in test context since mock list is empty)
@@ -221,3 +209,36 @@ def test_window_workflows(tmp_path, monkeypatch):
     
     # Test close request (saves sizes)
     win._on_close()
+
+
+def test_toasts_show_names_and_command_output_as_text():
+    from types import SimpleNamespace
+
+    shown = []
+    win = SimpleNamespace(
+        toast_overlay=SimpleNamespace(add_toast=shown.append),
+        installed_page=SimpleNamespace(refresh=lambda backend: None),
+        backend=None,
+    )
+    link = '<a href="file:///etc/passwd">Update</a>'
+    cask = Package({'token': 'tap-cask', 'name': [f'AT&T {link}']}, 'cask')
+    task = SimpleNamespace(
+        title=f'Installing {cask.display_name}', package=cask, operation='install',
+        status=TaskStatus.COMPLETED, status_text='Done',
+        ambiguous_taps=None, conflict_info=None)
+
+    # A brew:// link supplies the name in the "not found" message.
+    TavernWindow._show_deeplink_message(win, f'Package "{link}" not found')
+    # The tap page forwards the first line of brew or git output.
+    TavernWindow._on_tap_operation(win, None, 'Failed to add tap: a & b')
+    # A cask in a third-party tap supplies its display name.
+    TavernWindow._on_task_added(win, None, task)
+    TavernWindow._on_task_finished(win, None, task)
+
+    assert [toast.get_title() for toast in shown] == [
+        f'Package "{link}" not found',
+        'Failed to add tap: a & b',
+        f'Installing AT&T {link}…',
+        f'Installed: AT&T {link}',
+    ]
+    assert all(toast.get_use_markup() is False for toast in shown)

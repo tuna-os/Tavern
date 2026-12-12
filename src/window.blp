@@ -80,7 +80,6 @@ template $TavernWindow: Adw.ApplicationWindow {
                 }
 
                 Label task_count_label {
-                  label: _("");
                   visible: false;
 
                   styles ["caption", "task-count-badge"]
@@ -190,7 +189,7 @@ template $TavernWindow: Adw.ApplicationWindow {
                     title: _("_Doctor");
                     use-underline: true;
                     icon-name: "emblem-system-symbolic";
-                    child: $TavernDoctorPage {};
+                    child: $TavernDoctorPage doctor_page {};
                   }
                 }
               };
@@ -205,7 +204,7 @@ template $TavernWindow: Adw.ApplicationWindow {
 menu primary_menu {
   section {
     item {
-      label: _("_Maintenance…");
+      label: _("_Maintenance");
       action: "win.maintenance";
     }
     item {

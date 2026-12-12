@@ -20,23 +20,24 @@ from urllib.error import URLError
 
 from gi.repository import GLib
 
+from .cache_policy import ANALYTICS_TTL, CURATION_TTL, VERSION_HISTORY_TTL
+from .catalog_policy import (
+    ANALYTICS_ON_REQUEST_API,
+    CASK_API,
+    CASK_DETAIL_API,
+    CURATION_API,
+    FLATHUB_APPSTREAM_API,
+    FORMULA_API,
+    FORMULA_DETAIL_API,
+)
 from .logging_util import get_logger, log_timing
 from . import backend_transport
+from .brew_commands import info_args, validate_name
+from .external_links import is_flatpak_app_id
 
 _ = gettext.gettext
 
 _log = get_logger('backend_remote')
-
-
-# Homebrew API endpoints
-FORMULA_API = 'https://formulae.brew.sh/api/formula.json'
-CASK_API = 'https://formulae.brew.sh/api/cask.json'
-FORMULA_DETAIL_API = 'https://formulae.brew.sh/api/formula/{}.json'
-CASK_DETAIL_API = 'https://formulae.brew.sh/api/cask/{}.json'
-ANALYTICS_ON_REQUEST_API = 'https://formulae.brew.sh/api/analytics/install-on-request/{}.json'
-FLATHUB_APPSTREAM_API = 'https://flathub.org/api/v2/appstream/{}'
-CURATION_API = 'https://raw.githubusercontent.com/tuna-os/Tavern/main/data/curation.json'
-VERSION_HISTORY_TTL = 24 * 60 * 60
 
 
 class RemoteMixin:
@@ -46,7 +47,7 @@ class RemoteMixin:
         """Return validated, cached curation with an offline-safe fallback."""
         from .catalog_policy import DEFAULT_CURATION, validate_curation
 
-        cached, is_stale = self._load_cached('curation', max_age=21600)
+        cached, is_stale = self._load_cached('curation', max_age=CURATION_TTL)
         candidates = []
         if cached and not is_stale:
             candidates.append(cached)
@@ -75,6 +76,10 @@ class RemoteMixin:
 
     def get_flatpak_info(self, app_id):
         """Fetch Flatpak appstream metadata from Flathub."""
+        # The ID comes from a Brewfile nobody has reviewed yet. Only an
+        # application ID may reach the URL.
+        if not is_flatpak_app_id(app_id):
+            raise ValueError('Invalid Flatpak application ID')
         from .logging_util import log_timing
         with log_timing(f'fetch flatpak appstream {app_id}', 'brewfile'):
             return self._fetch_json(FLATHUB_APPSTREAM_API.format(app_id))
@@ -242,7 +247,7 @@ class RemoteMixin:
         Returns dict of {formula_name: {'installs_30d': int, ...}}.
         """
         cache_key = 'analytics'
-        cached, is_stale = self._load_cached(cache_key, max_age=86400)  # 24 h
+        cached, is_stale = self._load_cached(cache_key, max_age=ANALYTICS_TTL)
         if cached and not is_stale:
             _log.debug('Analytics cache hit (%d entries)', len(cached))
             return cached
@@ -364,6 +369,9 @@ class RemoteMixin:
 
     def get_package_info(self, name, pkg_type='formula'):
         """Get package info synchronously (for brewfile loading)."""
+        # The name comes from a Brewfile nobody has reviewed yet. Only a
+        # package name may reach the URL or the brew command line.
+        validate_name(name)
         try:
             # First try the API
             if pkg_type == 'formula':
@@ -380,9 +388,8 @@ class RemoteMixin:
         # Fallback to brew info command (for custom taps)
         try:
             _log.info('Using brew info for %s', name)
-            cmd_type = '--formula' if pkg_type == 'formula' else '--cask'
             result = subprocess.run(
-                backend_transport._brew_cmd(['info', '--json=v2', cmd_type, name]),
+                backend_transport._brew_cmd(info_args(pkg_type, name)),
                 capture_output=True,
                 text=True,
                 timeout=10

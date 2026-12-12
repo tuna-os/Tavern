@@ -31,12 +31,12 @@ Other documents give more data:
    └───┬───────────────┬───────────────┬───────────────┬───────────┘
        │               │               │               │
    subprocess        network        filesystem      GObject
-   (brew CLI)        (urllib)       (JSON cache)    properties
+   (brew CLI)        (urllib)       (JSON, SQLite)  properties
        │               │               │               │
        ▼               ▼               ▼               ▼
    local `brew`    formulae.brew.sh  $XDG_CACHE_HOME/  signals and
-                   Flathub, GitHub   tavern/*.json     GLib.idle_add
-                   curation feed
+                   Flathub, GitHub   tavern/*.json,    GLib.idle_add
+                   curation feed     tavern/state.db
 ```
 
 The backend is the only layer that runs `brew`, uses the network, or writes
@@ -58,6 +58,36 @@ dialog and gives it the shared `backend` and `task_manager`. The window does
 not call page constructors. Refer to
 [ADR-0002](adr/0002-page-factory.md).
 
+The factory also owns the runner for read-only `brew` commands, such as
+`brew doctor` and previews. It gives this runner to the pages and dialogs.
+UI modules do not run `brew` themselves.
+`tests/test_dependency_boundaries.py` makes sure of this.
+
+**External links.** `external_links.py` is the only module that gives a URI
+to the desktop. The desktop opens a URI with the application that owns its
+scheme. Thus each function in this module examines its argument before it
+opens the URI. A web link must be `http`, `https`, or `mailto`. A software
+center link must contain a Flatpak application ID.
+
+Other modules call these functions and do not use `Gtk.UriLauncher`,
+`Gtk.LinkButton`, `Gio.AppInfo.launch_default_for_uri`, or `xdg-open`.
+`tests/test_dependency_boundaries.py` makes sure of this.
+
+**Backend lifecycle.** `BackendLifecycle` (`backend_lifecycle.py`) controls
+the initial and manual catalog loads, the periodic outdated check, and the
+refresh of installed state after the task queue drains. It takes the shared
+backend, task manager, and settings, and it does not use widgets. The window
+connects its view callbacks before it starts the lifecycle. On close, the window
+stops the lifecycle to release the timer and the task subscription; package
+operations in progress continue. Navigation and task feedback stay in the window.
+
+**Deep links.** `DeepLinkRouter` (`deeplink_router.py`) resolves package and tap
+targets against the current catalog. It retries unresolved targets as data arrives
+and opens a queued Brewfile after the catalog loads. It has no widget imports.
+View callbacks show packages, select taps, report misses, and show choices of
+qualified taps. `tap_choice_dialog.py` renders those choices and returns a selected
+qualified name to the router, which queues the install through an injected action.
+
 **Backend.** `BrewBackend` does all I/O. It is the source of truth for the
 catalog, the installed packages, the taps, and the outdated packages. It is a
 GObject, thus pages can bind to its properties and connect to its signals. It
@@ -69,6 +99,13 @@ methods for the UI.
 rank, cache TTLs, and `brew` subcommands. `brew_env.py` makes each `brew`
 command line. In the Flatpak, it runs `brew` on the host through
 `flatpak-spawn --host` and quotes each argument.
+
+**GNOME Shell search.** Shell search runs in a second process,
+`tavern-search-provider`. D-Bus starts it on demand from the installed
+`SearchProvider` service file. Its entry point is `search_service.py`, and it
+does not import GTK or `BrewBackend`. `search_provider.py` gets results from the
+cached `linux_packages.json`. When the user selects a result, the process opens
+a `brew://` link, and the desktop gives that link to the Tavern app.
 
 ## Main parts
 
@@ -121,17 +158,22 @@ sets. Pages show `Package` objects. They do not read raw API data.
 install, remove, and upgrade. The window and all pages use one
 `TaskManager`. It runs `brew` on a worker thread. It changes the `brew` output
 into phases that the user can read, and it sets the progress bar of each
-`Package`. On successful install, upgrade, or removal, `TaskManager` records
-the package through `BrewBackend.set_package_installed()`; it does not mutate
-the backend's private catalog sets. The backend owns the state update through
-its `CatalogStore`. At the end of a task, the window calls
-`backend.refresh_installed_async()`.
+`Package`.
+
+On successful install, upgrade, or removal, `TaskManager` records
+the package through `BrewBackend.set_package_installed()`. The backend owns
+that state through its `CatalogStore`, so `TaskManager` does not mutate the
+backend's private catalog sets. When the task queue drains, `BackendLifecycle`
+calls `backend.refresh_installed_async()` after view callbacks have had a
+chance to queue follow-up work.
 
 ### Media URLs
 
 Package metadata gives the URLs for icons, screenshots, and READMEs.
 `url_security.py` examines each URL before `media.py` gets it. It accepts
 only HTTPS on port 443 to public addresses. It also examines each redirect.
+For non-curated hosts, the socket or proxy CONNECT target uses the approved
+IP address. The original hostname stays in TLS SNI and in the HTTP Host header.
 
 ## Threads
 
@@ -139,8 +181,9 @@ The main thread of GTK draws the UI. Operations that block run on other
 threads.
 Each result goes back to the main thread through `GLib.idle_add`.
 
-- **Catalog load.** `load_all_async()` starts a thread. This thread reads the
-  installed packages and loads the cache. Then it gets new catalog data from
+- **Catalog load.** `load_all_async()` starts a thread. This thread shows the
+  installed packages from `state.db`, or gets them from `brew` on the first
+  start. Then it loads the cache. Then it gets new catalog data from
   the API, reads the taps, and makes the search index. It shows progress
   through `loading_progress` and `loading_status`.
 - **Search.** `search_async()` sends each query to a single-thread executor
@@ -164,13 +207,19 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `main.py` | entry point | Loads the gresource bundle, then starts `TavernApplication`. |
 | `application.py` | application | The `Adw.Application`, command-line and `brew://` links, the GNOME search action, and the cache refresh thread. |
 | `window.py` | UI | `TavernWindow`. It owns `BrewBackend` and `TaskManager`, connects page signals, and shows toasts and badges. |
+| `backend_lifecycle.py` | coordination | Catalog loading, periodic outdated checks, and refresh after tasks finish. |
+| `deeplink_router.py` | coordination | Widget-free package/tap lookup, pending deep links, and qualified tap selection. |
+| `tap_choice_dialog.py` | UI | Renders qualified tap choices and returns the selection to the router. |
+| `command_dialog.py` | UI | Shows the literal text of a command. The command runs only after the user confirms it. |
 | `page_factory.py` | UI | `PageFactory`. It makes pages and dialogs with their dependencies. |
 | `package_details.py` | UI | Package presentation and user actions; delegates asset requests, README transforms, and task signal lifecycle. |
 | `asset_loader.py` | UI/backend boundary | Coordinates icon and screenshot requests and drops stale page callbacks. |
 | `readme_renderer.py` | presentation | Pure README preview, HTML, base-URI, and install-count transformations. |
+| `external_links.py` | UI | The only module that opens a URI outside Tavern. It examines each URI first. |
 | `task_binding.py` | operations/UI boundary | Owns task signal connection lifecycle for package details. |
 | `backend.py` | backend | The `BrewBackend` facade. |
 | `catalog_store.py` | backend | `CatalogStore`. It owns catalog and package state. |
+| `backend_contracts.py` | backend | Protocols for the parts of the backend that other modules use, such as the state that `TaskManager` sets. |
 | `backend_ui.py` | backend | `UiMixin`: catalog load, search, and progress properties. |
 | `backend_remote.py` | backend | `RemoteMixin`: catalog, detail, and analytics data from the API, curation, and version history. |
 | `backend_cache.py` | backend | `CacheMixin`: the local cache, the Homebrew JWS cache, Brewfile parse, and the Linux cask filter. |
@@ -181,11 +230,17 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `taps.py` | backend | `TapsMixin`: tap scan, trust, and operations, and the popular taps. |
 | `package.py` | model | `Package`: the shared formula or cask row. |
 | `task_manager.py` | operations | `TaskManager`: install, remove, and upgrade. |
+| `brewfile_document.py` | model | `BrewfileDocument`: the path, text, and digest of a Brewfile. It lists other entry types for display and does not run the Ruby. |
+| `brewfile_plan.py` | policy | The plan for a Brewfile bulk operation. It removes the entries that Tavern did not find. |
+| `doctor.py` | policy | Makes a report from the `brew doctor` output. `DoctorService` keeps the last good report for one hour, in memory and in `state.db`. |
+| `tap_metadata.py` | policy | Gets formula and cask data from the files of a local tap. |
 | `catalog_policy.py` | policy | Catalog validation and search rank. |
 | `cache_policy.py` | policy | Atomic JSON cache files, TTLs, and eviction. |
+| `state_db.py` | backend | `StateDB`: the SQLite file `state.db` in the cache directory. It keeps the catalogs, the installed, outdated, and pinned lists, and the last Doctor report between sessions. |
 | `brew_commands.py` | policy | Read-only `brew` subcommands. |
 | `brew_env.py` | platform | Flatpak and `brew` detection, PATH ordering policy (Bluefin parity), missing-Homebrew install commands, and `brew` subprocess construction. |
 | `search_provider.py` | integration | GNOME Shell search through D-Bus, from the cached `linux_packages.json`. |
+| `search_service.py` | integration | The `tavern-search-provider` process. It runs `search_provider.py` on D-Bus without GTK or the backend. |
 | `git_forge.py` | backend | Finds GitHub, GitLab, or Codeberg from a source URL for the version history. |
 
 ## Data flow: open a package
@@ -199,5 +254,5 @@ state. `_icon_lock` protects the map of icon downloads in progress.
    `MediaMixin` callbacks. The analytics and related packages come from
    `RemoteMixin`.
 4. An install goes through `TaskManager`. It sends the `brew` output to the
-   progress bar. At the end, the window refreshes the installed packages and
-   the outdated badge.
+   progress bar. When the queue drains, `BackendLifecycle` refreshes installed state;
+   the pages and window update the installed packages and outdated badge.

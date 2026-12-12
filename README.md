@@ -6,10 +6,11 @@ Tavern is a modern, fast, and beautiful Homebrew client for Linux, built with **
 
 ### Quick Install
 
-**Flatpak (Linux, recommended, with automatic updates):**
+**Flatpak from [FlatPark](https://flatpark.org/apps/org.tunaos.tavern) (Linux, recommended, with automatic updates):**
 ```bash
-flatpak remote-add --user --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install --user tuna-os org.tunaos.tavern
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark org.tunaos.tavern
 ```
 
 **Homebrew (macOS + Linux):**
@@ -70,7 +71,7 @@ Never post account credentials or API keys in issues or pull requests.
 - **📄 Brewfile Support**: View complete Brewfiles and install all Homebrew-supported entry types without loss of options. Remove formulae and casks as a group.
 - **⚡ Task Management**: Queued installs, removals, and upgrades with per-package progress and a task panel.
 - **🫖 Tap Manager**: Add, remove, update, and trust Homebrew taps; browse tap contents.
-- **🩺 Brew Doctor**: Check Homebrew health, inspect warnings, retry, and copy diagnostic output.
+- **🩺 Brew Doctor**: Check Homebrew health, inspect warnings, queue fixes that are a single `brew` command, retry, and copy diagnostic output.
 - **🛠 Maintenance**: Installed security scans, install previews, user services, cleanup previews, and a tool for historical formulae. See [Homebrew features](docs/HOMEBREW_FEATURES.md).
 - **🌗 Native Design**: Libadwaita interface following the GNOME HIG — dark mode, adaptive layouts, keyboard shortcuts, and a preferences dialog.
 - **🐧 Linux First**: Filters out macOS-only casks on Linux systems.
@@ -95,6 +96,53 @@ brew install --cask tuna-os/tap/tavern
 > org-published, recommended install.
 
 The cask handles both platforms: `Tavern.app` on macOS and a prebuilt AppImage on Linux, so you don't need Tavern's build dependencies on your machine. If you'd prefer a sandboxed install on Linux, use the Flatpak instead (see below).
+
+### Command-line and links
+
+Launch Tavern directly into a package, tap, or Brewfile view. Pass the target to
+Tavern's executable (for example, `tavern` on Linux) or **after the application
+ID** in `flatpak run org.tunaos.tavern`. These launch targets open the GUI; they
+are not headless install commands.
+
+| Target | Supported arguments |
+| --- | --- |
+| Formula or cask by name | `--package NAME`, `-p NAME`, `--package=NAME` |
+| Local Brewfile | `--brewfile PATH`, `-b PATH`, `--brewfile=PATH` |
+| Formula link | `brew://formula/NAME` (also `brew://formulae/NAME`) |
+| Cask link | `brew://cask/NAME` (also `brew://casks/NAME`) |
+| Package-name shorthand | `brew://NAME` |
+| Tap link | `brew://tap/OWNER/REPO` |
+| Homebrew web link | `https://formulae.brew.sh/formula/NAME`, `https://formulae.brew.sh/cask/NAME` |
+
+For example, with the Linux executable on your PATH:
+
+```bash
+tavern --package ripgrep
+tavern 'brew://cask/firefox'
+tavern 'brew://tap/tuna-os/homebrew-tap'
+tavern --brewfile "$HOME/Brewfile"
+```
+
+With the recommended Flatpak install:
+
+```bash
+flatpak run org.tunaos.tavern -p ripgrep
+flatpak run org.tunaos.tavern 'https://formulae.brew.sh/formula/ripgrep'
+flatpak run org.tunaos.tavern 'brew://tap/tuna-os/homebrew-tap'
+flatpak run org.tunaos.tavern --brewfile="$HOME/Brewfile"
+```
+
+Put quotes around paths with spaces, and use a Brewfile path that Tavern can
+read (inside the sandbox for Flatpak). On macOS, pass arguments to the installed app
+with, for example, `open -a Tavern --args --package ripgrep`. For development,
+`./run.sh --package ripgrep` builds and installs Tavern, then forwards the arguments.
+
+For desktop shortcuts or scripts, pass the link to Tavern as shown above. An
+installed desktop `brew://` handler can also send links to Tavern if your
+desktop's default-app settings select it. Ordinary HTTPS links usually open in a web
+browser unless explicitly passed to Tavern. The supported URI schemes here are
+`brew://` and the specific `https://formulae.brew.sh/` forms above; do not assume
+`homebrew://` links work.
 
 ### Prerequisites
 
@@ -141,14 +189,17 @@ prefix, reconfigure it with the prefix above before you run the script.
 
 ## 📦 Flatpak
 
-### Install from the custom OCI Remote (Recommended)
+### Install from FlatPark (Recommended)
 
-To get automatic updates directly through your software center (like GNOME Software or KDE Discover) or CLI, add the official `tuna-os` OCI remote:
+To get automatic updates directly through your software center (like GNOME Software or KDE Discover) or CLI, add the [FlatPark](https://flatpark.org) remote. Its apps use Flathub runtimes, so add Flathub too:
 
 ```bash
-flatpak remote-add --user --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install --user tuna-os org.tunaos.tavern
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark org.tunaos.tavern
 ```
+
+TunaOS no longer uses its old `tuna-os` remote (`tunaos.org/flatpak`). If you installed Tavern from it, install it again from FlatPark with `flatpak install --user --reinstall flatpark org.tunaos.tavern`.
 
 ### Install a single standalone bundle from CI
 If you prefer to install a one-off nightly build from the main branch:

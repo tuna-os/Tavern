@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from dataclasses import dataclass
+import gettext
 import hashlib
 import json
 import re
 import threading
 import time
+
+_ = gettext.gettext
 
 REPORT_TTL = 3600
 _ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)')
@@ -477,24 +480,78 @@ def _json_issue(title, finding, severity):
     return DoctorIssue(title, body, severity, blocks)
 
 
-class DoctorService:
-    """Cache successful reports in memory; serialize concurrent reads."""
+def run_doctor(runner):
+    """Run `brew doctor` through ``runner``; prefer JSON, fall back on pre-7 Homebrew."""
+    from .brew_env import is_brew_available
+    from .brew_commands import transcript
+    if not is_brew_available():
+        raise DoctorError(_('Homebrew is not installed.'))
+    result = runner(('doctor', '--json'), timeout=60)
+    if result.returncode and any(message in transcript(result).lower() for message in
+                                ('invalid option: --json', 'unknown option: --json')):
+        # Pre-7 Homebrew: warnings are printed to stderr in the text format.
+        result = runner(('doctor',), timeout=60)
+        result.stdout = transcript(result)
+        result.stderr = ''
+    else:
+        result.doctor_json = True
+    return result
 
-    def __init__(self, runner, clock=time.monotonic):
+
+class DoctorService:
+    """Cache successful reports in memory and SQLite; serialize concurrent reads."""
+
+    def __init__(self, runner, clock=time.monotonic, state_db=None, now=time.time):
         self._runner = runner
         self._clock = clock
+        self._now = now
+        self._state_db = state_db
         self._lock = threading.Lock()
         self._report = None
         self._reported_at = 0
+
+    def set_state_db(self, state_db):
+        with self._lock:
+            self._state_db = state_db
+
+    def _parse_cached_payload(self, payload):
+        if not isinstance(payload, dict):
+            return None
+        stdout = payload.get('stdout', '')
+        returncode = payload.get('returncode', 0)
+        stderr = payload.get('stderr', '') or ''
+        doctor_json = bool(payload.get('doctor_json', False))
+        parser = parse_json_report if doctor_json else parse_report
+        report = parser(stdout, returncode)
+        if stderr:
+            report = DoctorReport(
+                report.issues,
+                report.raw_output + '\n\n' + stderr,
+                report.tier,
+                stderr,
+            )
+        return report
 
     def load(self, force=False):
         with self._lock:
             if not force and self._report is not None and self._clock() - self._reported_at < REPORT_TTL:
                 return self._report
+            if not force and self._state_db is not None:
+                cached, stale = self._state_db.get('doctor_report', max_age=REPORT_TTL, now=self._now())
+                if cached is not None and not stale:
+                    try:
+                        report = self._parse_cached_payload(cached)
+                    except DoctorError:
+                        report = None
+                    if report is not None:
+                        self._report = report
+                        self._reported_at = self._clock()
+                        return report
             result = self._runner()
             stderr = getattr(result, 'stderr', '') or ''
+            doctor_json = bool(getattr(result, 'doctor_json', False))
             try:
-                parser = parse_json_report if getattr(result, 'doctor_json', False) else parse_report
+                parser = parse_json_report if doctor_json else parse_report
                 report = parser(result.stdout or '', result.returncode)
             except DoctorError as error:
                 raise DoctorError(str(error) + ('\n' + stderr if stderr else '')) from error
@@ -503,4 +560,11 @@ class DoctorService:
                                       report.raw_output + '\n\n' + stderr, report.tier, stderr)
             self._report = report
             self._reported_at = self._clock()
+            if self._state_db is not None:
+                self._state_db.set('doctor_report', {
+                    'stdout': result.stdout or '',
+                    'returncode': result.returncode,
+                    'stderr': stderr,
+                    'doctor_json': doctor_json,
+                })
             return report

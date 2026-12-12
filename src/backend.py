@@ -47,6 +47,7 @@ from .backend_ui import UiMixin
 from .catalog_store import CatalogStore
 
 from .cache_policy import CacheManager
+from .state_db import StateDB
 
 
 class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, UiMixin, GObject.Object):
@@ -66,7 +67,18 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
         'taps-loaded': (GObject.SignalFlags.RUN_LAST, None, (object,)),
         'outdated-changed': (GObject.SignalFlags.RUN_LAST, None, (object,)),
         'pinned-changed': (GObject.SignalFlags.RUN_LAST, None, (object,)),
+        'cache-refreshed': (GObject.SignalFlags.RUN_LAST, None, (object,)),
     }
+
+    def shutdown(self):
+        """Shut down worker executors and background resources owned by this backend."""
+        _log.info('Shutting down BrewBackend background worker executors')
+        if hasattr(self, '_search_executor'):
+            self._search_executor.shutdown(wait=False, cancel_futures=True)
+        if hasattr(self, '_icon_executor'):
+            self._icon_executor.shutdown(wait=False, cancel_futures=True)
+        if hasattr(self, '_state_db') and self._state_db is not None:
+            self._state_db.close()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -83,6 +95,7 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
         self._cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
         os.makedirs(self._cache_dir, exist_ok=True)
         self._cache_manager = CacheManager(self._cache_dir)
+        self._state_db = StateDB(os.path.join(self._cache_dir, 'state.db'))
         _log.debug('BrewBackend init  cache_dir=%s', self._cache_dir)
 
     @property

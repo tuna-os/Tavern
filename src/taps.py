@@ -10,10 +10,12 @@ from urllib.request import Request
 
 from gi.repository import GLib
 
+from .cache_policy import POPULAR_TAPS_TTL
 from .logging_util import get_logger, log_timing
 from .package import Package
 from .tap_metadata import parse_cask_file, parse_formula_file
 from . import backend_transport
+from .brew_commands import tap_args, tap_info_args, trust_args
 
 _log = get_logger('taps')
 
@@ -25,6 +27,29 @@ GITHUB_TAP_SEARCH_URL = (
 # Core taps served by the public API — never need to appear in the "Add" list
 _CORE_TAPS = frozenset({'homebrew/core', 'homebrew/cask'})
 
+
+def git_tap_args(path, *args):
+    """``git -C <path> ...`` for a tap checkout. The path is made absolute, so a
+    leading '-' or '@' in it cannot be read as an option."""
+    return ['git', '-C', os.path.abspath(str(path)), *args]
+
+
+def _read_trusted_taps(timeout):
+    """Return the authoritative set of trusted taps, or None if unavailable."""
+    try:
+        result = subprocess.run(
+            backend_transport._brew_cmd(['trust', '--json=v1']),
+            capture_output=True, text=True, timeout=timeout,
+        )
+        if result.returncode == 0:
+            data = json.loads(result.stdout)
+            if isinstance(data, dict):
+                taps = data.get('taps')
+                if isinstance(taps, list) and all(isinstance(tap, str) for tap in taps):
+                    return set(taps)
+    except Exception as e:
+        _log.debug('brew trust --json=v1 unavailable or invalid: %s', e)
+    return None
 
 
 class TapsMixin:
@@ -212,7 +237,7 @@ class TapsMixin:
 
     def _fetch_popular_taps_thread(self, callback):
         cache_key = 'popular_taps'
-        cached, is_stale = self._load_cached(cache_key, max_age=86400)  # 24 h
+        cached, is_stale = self._load_cached(cache_key, max_age=POPULAR_TAPS_TTL)
         if cached and not is_stale:
             _log.debug('Popular taps: cache hit (%d taps)', len(cached))
             GLib.idle_add(callback, cached)
@@ -259,7 +284,7 @@ class TapsMixin:
     def check_tap_trust_async(self, tap_name, callback):
         """Check if a tap is trusted. callback(trusted: bool|None).
 
-        Returns None if the trust command is unavailable (pre-6.0.0).
+        Returns None if the trust command is unavailable or its output is invalid.
         """
         thread = threading.Thread(
             target=self._check_tap_trust_thread,
@@ -270,22 +295,10 @@ class TapsMixin:
 
     def _check_tap_trust_thread(self, tap_name, callback):
         """Check trust by parsing `brew trust --json=v1` output."""
-        try:
-            result = subprocess.run(
-                backend_transport._brew_cmd(['trust', '--json=v1']),
-                capture_output=True, text=True, timeout=15,
-            )
-            if result.returncode == 0:
-                data = json.loads(result.stdout)
-                if isinstance(data, dict):
-                    trusted = tap_name in data.get('taps', [])
-                    _log.debug('check_tap_trust %s: %s', tap_name, trusted)
-                    GLib.idle_add(callback, trusted)
-                    return
-            GLib.idle_add(callback, None)
-        except (FileNotFoundError, subprocess.SubprocessError) as e:
-            _log.debug('brew trust unavailable (pre-6.0.0?): %s', e)
-            GLib.idle_add(callback, None)
+        trusted_taps = _read_trusted_taps(timeout=15)
+        trusted = tap_name in trusted_taps if trusted_taps is not None else None
+        _log.debug('check_tap_trust %s: %s', tap_name, trusted)
+        GLib.idle_add(callback, trusted)
 
     def trust_tap_async(self, tap_name, callback=None):
         """Trust a tap by its remote URL. callback(success, message)."""
@@ -299,7 +312,7 @@ class TapsMixin:
     def _trust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                backend_transport._brew_cmd(['trust', '--tap', tap_name]),
+                backend_transport._brew_cmd(trust_args('trust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -324,7 +337,7 @@ class TapsMixin:
     def _untrust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                backend_transport._brew_cmd(['untrust', '--tap', tap_name]),
+                backend_transport._brew_cmd(trust_args('untrust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -344,19 +357,8 @@ class TapsMixin:
 
     def _load_tap_trust_status_thread(self):
         _log.debug('Loading tap trust status for %d taps', len(self._tap_list))
-        # Fetch the full trusted-taps list once
-        trusted_taps = set()
-        try:
-            result = subprocess.run(
-                backend_transport._brew_cmd(['trust', '--json=v1']),
-                capture_output=True, text=True, timeout=10,
-            )
-            if result.returncode == 0:
-                data = json.loads(result.stdout)
-                if isinstance(data, dict):
-                    trusted_taps = set(data.get('taps', []))
-        except Exception as e:
-            _log.debug('brew trust --json=v1 failed: %s', e)
+        # None means unavailable; an empty set is an authoritative result.
+        trusted_taps = _read_trusted_taps(timeout=10)
 
         for tap in self._tap_list:
             tap_name = tap.get('name', '')
@@ -365,18 +367,19 @@ class TapsMixin:
             # Prefer brew tap-info for installed taps (gives per-tap detail)
             try:
                 result = subprocess.run(
-                    backend_transport._brew_cmd(['tap-info', '--json=v1', tap_name]),
+                    backend_transport._brew_cmd(tap_info_args(tap_name)),
                     capture_output=True, text=True, timeout=10,
                 )
                 if result.returncode == 0:
                     data = json.loads(result.stdout)
-                    if isinstance(data, list) and data:
-                        tap['trusted'] = data[0].get('trusted')
+                    if (isinstance(data, list) and data and isinstance(data[0], dict)
+                            and isinstance(data[0].get('trusted'), bool)):
+                        tap['trusted'] = data[0]['trusted']
                         continue
             except Exception:
                 pass
             # Fallback: check against the trusted set
-            tap['trusted'] = tap_name in trusted_taps if trusted_taps else None
+            tap['trusted'] = tap_name in trusted_taps if trusted_taps is not None else None
             _log.debug('tap trust %s: %s', tap_name, tap.get('trusted'))
 
         # Emit taps-loaded again so UI can update trust icons
@@ -401,9 +404,9 @@ class TapsMixin:
         thread.start()
 
     def _run_tap_operation(self, operation, tap_name, callback=None):
-        cmd = backend_transport._brew_cmd([operation, tap_name])
         _log.info('_run_tap_operation: %s %s', operation, tap_name)
         try:
+            cmd = backend_transport._brew_cmd(tap_args(operation, tap_name))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()
@@ -437,19 +440,19 @@ class TapsMixin:
         meta = {}
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'config', '--get', 'remote.origin.url'],
+                git_tap_args(path, 'config', '--get', 'remote.origin.url'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['remote_url'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'rev-parse', '--short', 'HEAD'],
+                git_tap_args(path, 'rev-parse', '--short', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['head_rev'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'log', '-1', '--format=%cI', 'HEAD'],
+                git_tap_args(path, 'log', '-1', '--format=%cI', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
@@ -479,7 +482,7 @@ class TapsMixin:
             return
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'pull', '--ff-only'],
+                git_tap_args(path, 'pull', '--ff-only'),
                 capture_output=True, text=True, timeout=120,
             )
             success = r.returncode == 0

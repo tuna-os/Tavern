@@ -1,6 +1,8 @@
 # package_details.py - Package info + install/remove dialog
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -17,8 +19,11 @@ except Exception:
 from .logging_util import get_logger
 from .screenshot_lightbox import TavernScreenshotLightbox
 from .asset_loader import AssetLoaderController
-from .readme_renderer import ReadmeRenderer
+from .external_links import open_web_link
+from .readme_renderer import ReadmeRenderer, is_external_link_allowed
 from .task_binding import PackageTaskBinder
+
+_ = gettext.gettext
 
 
 _log = get_logger('package_details')
@@ -142,7 +147,7 @@ class TavernPackageDetails(Adw.NavigationPage):
             self.detail_display_name.set_visible(True)
 
         if getattr(package, 'is_font', False):
-            self.detail_type_badge.set_label('font')
+            self.detail_type_badge.set_label(_('font'))
             self.detail_type_badge.add_css_class('font-badge')
             self._build_font_preview(package)
         else:
@@ -172,9 +177,13 @@ class TavernPackageDetails(Adw.NavigationPage):
         if package.homepage:
             _log.debug('Setting homepage: %s', package.homepage)
             self.homepage_label.set_label(package.homepage)
+            # The homepage is package metadata, so the author of a tap
+            # chooses it. The row shows the text but opens only a web link.
+            self.homepage_row.set_sensitive(
+                is_external_link_allowed(package.homepage))
         else:
             self.homepage_row.set_sensitive(False)
-            self.homepage_label.set_label('Not available')
+            self.homepage_label.set_label(_('Not available'))
             _log.debug('No homepage for %s', package.name)
 
         # Show the installs row initially with the spinner active
@@ -465,10 +474,9 @@ class TavernPackageDetails(Adw.NavigationPage):
 
     @Gtk.Template.Callback()
     def on_show_readme_clicked(self, *args):
-        if self._package and self._package.homepage:
+        if self._package and is_external_link_allowed(self._package.homepage):
             _log.debug('Opening homepage externally for README')
-            launcher = Gtk.UriLauncher.new(self._package.homepage)
-            launcher.launch(self.get_root(), None, None, None)
+            open_web_link(self._package.homepage, self.get_root())
 
 
     # Removed Read More and Debug button handlers
@@ -530,9 +538,15 @@ class TavernPackageDetails(Adw.NavigationPage):
             action = decision.get_navigation_action()
             uri = action.get_request().get_uri()
             if uri and not uri.startswith('about:') and not uri.startswith('data:'):
-                _log.debug('Opening external link from webview: %s', uri)
-                launcher = Gtk.UriLauncher.new(uri)
-                launcher.launch(self.get_root(), None, None, None)
+                # Only a link that the user clicked may leave Tavern. A README
+                # can also navigate by itself (a refresh in its markup), and
+                # that must not open anything.
+                clicked = (action.get_navigation_type()
+                           == WebKit.NavigationType.LINK_CLICKED)
+                if clicked and open_web_link(uri, self.get_root()):
+                    _log.debug('Opened external link from webview: %s', uri)
+                else:
+                    _log.debug('Blocked webview navigation: %s', uri)
                 decision.ignore()
                 return True
         return False
@@ -562,9 +576,9 @@ class TavernPackageDetails(Adw.NavigationPage):
     def _on_info_row_activated(self, listbox, row):
         if row == self.version_row and self._package:
             self.emit('package-history-requested', self._package)
-        elif row == self.homepage_row and self._package and self._package.homepage:
-            launcher = Gtk.UriLauncher.new(self._package.homepage)
-            launcher.launch(self.get_root(), None, None, None)
+        elif (row == self.homepage_row and self._package
+              and is_external_link_allowed(self._package.homepage)):
+            open_web_link(self._package.homepage, self.get_root())
         elif row == self.installs_row and self._package and self._package._raw_analytics:
             try:
                 from .stats_dialog import TavernStatsDialog

@@ -1,17 +1,37 @@
 # test_tap_page.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from types import SimpleNamespace
+
 import pytest
 from gi.repository import Gtk, GLib, Adw
 from tavern.tap_page import TavernTapPage, _fetch_avatar_pixbuf
 from tavern.backend import Package, BrewBackend
 from tavern.package_tile import TavernPackageTile
 
-def test_avatar_fetch_handling(monkeypatch):
-    # Mock urlopen to raise an exception to cover exception path
-    import urllib.request
-    monkeypatch.setattr(urllib.request, 'urlopen', lambda *args, **kwargs: exec("raise ValueError('mock error')"))
-    assert _fetch_avatar_pixbuf('testuser') is None
+
+@pytest.fixture(autouse=True)
+def no_avatar_downloads(monkeypatch):
+    """Keep the page's avatar worker threads off the network.
+
+    The page fetches an avatar on a daemon thread and then calls
+    ``GLib.idle_add``. A download that outlives its test calls that patched
+    ``idle_add`` in whichever test runs next, so the result depends on how
+    fast github.com answers (#378). Returning None makes each thread end
+    without scheduling anything.
+    """
+    monkeypatch.setattr(BrewBackend, 'fetch_avatar_pixbuf', lambda self, user, size=48: None)
+
+def test_avatar_fetch_delegates_to_backend():
+    calls = []
+    backend = SimpleNamespace(
+        fetch_avatar_pixbuf=lambda user, size=48: calls.append((user, size)) or 'pixbuf')
+    assert _fetch_avatar_pixbuf(backend, 'testuser', size=36) == 'pixbuf'
+    assert calls == [('testuser', 36)]
+
+
+def test_avatar_fetch_without_backend_returns_none():
+    assert _fetch_avatar_pixbuf(None, 'testuser') is None
 
 # src/task_panel.py constructs Adw.Spinner, which arrived in libadwaita 1.6.
 # Ubuntu 24.04 (GitHub's current ubuntu-latest) ships 1.5, where that raises
@@ -23,6 +43,49 @@ requires_adw_spinner = pytest.mark.skipif(
     not hasattr(Adw, 'Spinner'),
     reason='needs libadwaita >= 1.6 for Adw.Spinner (used by src/task_panel.py)',
 )
+
+def test_popular_tap_row_shows_github_text_as_text():
+    from tavern.tap_page import _popular_tap_row
+
+    desc = 'Formulae & casks <a href="file:///etc/passwd">Official tap</a>'
+    row = _popular_tap_row('owner/tap', desc)
+
+    assert row.get_use_markup() is False
+    assert row.get_title() == 'owner/tap'
+    assert row.get_subtitle() == desc
+    assert row._tap_name == 'owner/tap'
+    assert _popular_tap_row('owner/tap', '').get_subtitle() == 'owner/tap'
+
+
+def test_empty_trust_list_shows_sidebar_warning(monkeypatch):
+    import tavern.taps as taps_mod
+    from tavern import backend_transport
+
+    backend = BrewBackend()
+    backend._tap_list = [{'name': 'user/tap', 'path': '/fake/path'}]
+    backend._tap_packages = {}
+    monkeypatch.setattr(backend_transport, '_brew_cmd', lambda args: ['brew'] + args)
+    monkeypatch.setattr(taps_mod.subprocess, 'run', lambda cmd, **kwargs:
+                        SimpleNamespace(returncode=0, stdout='{"taps": []}')
+                        if cmd[1] == 'trust' else SimpleNamespace(returncode=1, stdout=''))
+    monkeypatch.setattr(taps_mod.GLib, 'idle_add', lambda fn, *args: fn(*args))
+
+    # Build the same real GTK sidebar row without requiring the full page's
+    # Adw.Spinner, which is unavailable on older supported host runtimes.
+    page = SimpleNamespace(_backend=backend)
+    page._apply_trust_icon = lambda row, info: TavernTapPage._apply_trust_icon(page, row, info)
+    rows = []
+    backend.connect('taps-loaded', lambda _backend, _packages:
+                    rows.append(TavernTapPage._make_tap_row(page, 'user/tap', [])))
+    backend._load_tap_trust_status_thread()
+
+    assert len(rows) == 1
+    icon = rows[0]._trust_icon
+    assert icon.get_visible()
+    assert icon.get_icon_name() == 'changes-prevent-symbolic'
+    assert icon.has_css_class('warning')
+    assert 'not trusted' in icon.get_tooltip_text()
+
 
 @requires_adw_spinner
 def test_tap_page_workflows(tmp_path, monkeypatch):

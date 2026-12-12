@@ -406,6 +406,33 @@ def struct_pack_ico(png):
 
 # ─── screenshot fetch ─────────────────────────────────────────────────────────
 
+class TestFetchAvatarPixbuf:
+    def test_fetches_github_avatar_through_media_transport(self, host, monkeypatch, stub_pixbuf_loader):
+        seen = []
+
+        def fake_urlopen(req, timeout=None):
+            seen.append(req.full_url)
+            return _FakeResp(b'\x89PNG\r\n\x1a\n' + b'0' * 300)
+
+        monkeypatch.setattr(backend_transport, 'media_urlopen', fake_urlopen)
+        pb = host.fetch_avatar_pixbuf('owner', size=36)
+        assert pb is not None
+        assert (pb.get_width(), pb.get_height()) == (36, 36)
+        assert seen == ['https://github.com/owner.png?size=72']
+
+    def test_oversized_avatar_is_rejected(self, host, monkeypatch, stub_pixbuf_loader):
+        big = b'x' * (media_mod.MAX_IMAGE_BYTES + 1)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda req, timeout=None: _FakeResp(big))
+        assert host.fetch_avatar_pixbuf('owner') is None
+
+    def test_fetch_error_returns_none(self, host, monkeypatch):
+        def boom(req, timeout=None):
+            raise OSError('offline')
+
+        monkeypatch.setattr(backend_transport, 'media_urlopen', boom)
+        assert host.fetch_avatar_pixbuf('owner') is None
+
+
 class TestFetchScreenshot:
     def test_cached_screenshot_used(self, host, idle, monkeypatch):
         shot = os.path.join(host._cache_dir, 'screenshot_app.jpg')
@@ -573,6 +600,8 @@ class TestIsSafeMediaUrl:
             'private-c.example': ['172.16.5.4'],
             'linklocal.example': ['169.254.10.10'],
             'unspecified.example': ['0.0.0.0'],
+            'cgnat.example': ['100.64.0.1'],
+            'cgnat-high.example': ['100.127.255.254'],
             'multicast.example': ['224.0.0.1'],
             'v6fe80.example': ['fe80::1'],
             'v6unique.example': ['fc00::1'],
@@ -593,6 +622,10 @@ class TestIsSafeMediaUrl:
                      'avatars.githubusercontent.com', 'www.google.com',
                      'icons.duckduckgo.com', 'flathub.org'):
             assert us.is_safe_media_url(f'https://{host}/x.png')
+
+    def test_shared_address_space_rejected(self, dns):
+        assert not us.is_safe_media_url('https://cgnat.example/a.png')
+        assert not us.is_safe_media_url('https://cgnat-high.example/a.png')
 
     # ── scheme / userinfo / port ──
     def test_http_rejected(self):
@@ -657,7 +690,8 @@ class TestIsSafeMediaUrl:
 
 class TestMediaRedirectHandler:
     """The redirect handler re-validates every 3xx Location before reconnecting,
-    closing the "public HTTPS site 3xx-drops to 127.0.0.1" SSRF hop."""
+    closing the "public HTTPS site 3xx-drops to 127.0.0.1" SSRF hop, and binds
+    the approved IP address to the redirect request."""
 
     def _handler(self):
         return us._SSRFRedirectHandler()
@@ -697,6 +731,24 @@ class TestMediaRedirectHandler:
                                    'https://raw.githubusercontent.com/o/r/HEAD/x.png')
         assert captured['newurl'] == 'https://raw.githubusercontent.com/o/r/HEAD/x.png'
         assert result is not None
+        assert getattr(result, '_pinned_ip', None) is None
+
+    def test_redirect_to_public_pins_ip(self, monkeypatch):
+        from urllib.request import HTTPRedirectHandler
+        h = self._handler()
+        req = Request('https://public.example/a')
+
+        monkeypatch.setattr(us.socket, 'getaddrinfo',
+            lambda host, port, proto: [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP,
+                                         '', ('93.184.216.34', 0))])
+        def fake_super(self, r, fp, code, msg, headers, newurl):
+            return Request(newurl)
+
+        monkeypatch.setattr(HTTPRedirectHandler, 'redirect_request', fake_super)
+        result = h.redirect_request(req, None, 302, '', {},
+                                   'https://otherpublic.example/x.png')
+        assert result is not None
+        assert getattr(result, '_pinned_ip', None) == '93.184.216.34'
 
 
 class TestMediaUrlopenValidation:
@@ -724,6 +776,159 @@ class TestMediaUrlopenValidation:
         monkeypatch.setattr(backend_transport._MEDIA_OPENER, 'open', fake_open)
         backend_transport.media_urlopen(Request('https://raw.githubusercontent.com/o/r/HEAD/x.png'))
         assert called == ['https://raw.githubusercontent.com/o/r/HEAD/x.png']
+
+    def test_pins_resolved_ip_on_request(self, monkeypatch):
+        monkeypatch.setattr(us.socket, 'getaddrinfo',
+            lambda host, port, proto: [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP,
+                                         '', ('93.184.216.34', 0))])
+        captured_req = []
+
+        def fake_open(req, timeout=None):
+            captured_req.append(req)
+            return _FakeResp(b'x' * 300)
+
+        monkeypatch.setattr(backend_transport._MEDIA_OPENER, 'open', fake_open)
+        backend_transport.media_urlopen('https://public.example/a.png')
+        assert len(captured_req) == 1
+        assert captured_req[0]._pinned_ip == '93.184.216.34'
+
+
+class TestDnsRebindingDefense:
+    """Validate that DNS rebinding between validation and connection cannot reach private IP."""
+
+    def test_dns_rebinding_cannot_reach_private_ip(self, monkeypatch):
+        # 1st call (validation): returns public IP '93.184.216.34'
+        # 2nd call (rebinding attempt): returns loopback IP '127.0.0.1'
+        dns_history = []
+
+        def fluctuating_getaddrinfo(host, port, proto=0, *args, **kwargs):
+            dns_history.append(host)
+            if len(dns_history) == 1:
+                return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP,
+                         '', ('93.184.216.34', 0))]
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP,
+                     '', ('127.0.0.1', 0))]
+
+        monkeypatch.setattr(us.socket, 'getaddrinfo', fluctuating_getaddrinfo)
+
+        # Record destination address passed to socket creation
+        connected_addrs = []
+
+        def mock_create_connection(address, timeout=None, source_address=None):
+            connected_addrs.append(address)
+            class FakeSock:
+                def setsockopt(self, *a): pass
+            return FakeSock()
+
+        wrapped_hosts = []
+
+        class FakeContext:
+            def wrap_socket(self, sock, server_hostname):
+                wrapped_hosts.append(server_hostname)
+                return sock
+
+        # Validate URL and obtain approved IP
+        url = 'https://rebinding.example/icon.png'
+        pinned_ip = us.assert_safe_media_url(url)
+        assert pinned_ip == '93.184.216.34'
+
+        # Now simulate socket connection via PinnedHTTPSConnection
+        conn = us.PinnedHTTPSConnection('rebinding.example', 443, pinned_ip=pinned_ip)
+        conn._create_connection = mock_create_connection
+        conn._context = FakeContext()
+        conn.connect()
+
+        # Destination must be the validated public IP, never the rebound loopback
+        assert connected_addrs == [('93.184.216.34', 443)]
+        assert ('127.0.0.1', 443) not in connected_addrs
+        # SNI and Host must be preserved
+        assert wrapped_hosts == ['rebinding.example']
+        assert conn.host == 'rebinding.example'
+
+    def test_module_opener_connects_to_pinned_ip(self, monkeypatch):
+        """The media transport goes through PinnedHTTPSHandler.https_open and the
+        stdlib do_open path, and the socket targets the validated address."""
+        import http.client
+        import urllib.error
+
+        answers = iter([
+            [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('93.184.216.34', 0))],
+        ])
+        monkeypatch.setattr(us.socket, 'getaddrinfo',
+                            lambda host, port, proto=0, *a, **k: next(answers, [
+                                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('127.0.0.1', 0))]))
+        connected_addrs = []
+
+        def refuse(address, *args, **kwargs):
+            connected_addrs.append(address)
+            raise ConnectionRefusedError('test: no network')
+
+        monkeypatch.setattr(http.client.socket, 'create_connection', refuse)
+
+        with pytest.raises(urllib.error.URLError):
+            backend_transport.media_urlopen('https://rebinding.example/icon.png', timeout=5)
+        assert connected_addrs == [('93.184.216.34', 443)]
+
+    def test_tunnel_connects_to_proxy_not_pinned_ip(self):
+        connected_addrs = []
+
+        def mock_create_connection(address, timeout=None, source_address=None):
+            connected_addrs.append(address)
+            raise ConnectionRefusedError('test: stop after connect')
+
+        conn = us.PinnedHTTPSConnection('proxy.example', 3128, pinned_ip='93.184.216.34')
+        conn.set_tunnel('rebinding.example', 443)
+        conn._create_connection = mock_create_connection
+        with pytest.raises(ConnectionRefusedError):
+            conn.connect()
+        assert connected_addrs == [('proxy.example', 3128)]
+
+
+class TestPinnedProxyTunnel:
+    @pytest.mark.parametrize('pinned_ip,authority', [
+        ('93.184.216.34', '93.184.216.34:443'),
+        ('2606:4700:4700::1111', '[2606:4700:4700::1111]:443'),
+        (None, 'rebinding.example:443'),
+    ])
+    def test_connect_pins_proxy_target_but_preserves_tls_hostname(self, pinned_ip, authority):
+        import io
+
+        sent = []
+        destinations = []
+        tls_hosts = []
+
+        class FakeSocket:
+            def setsockopt(self, *args):
+                pass
+
+            def sendall(self, data):
+                sent.append(data)
+
+            def makefile(self, *args):
+                return io.BytesIO(b'HTTP/1.1 200 Connection established\r\n\r\n')
+
+        sock = FakeSocket()
+
+        def create_connection(address, *args):
+            destinations.append(address)
+            return sock
+
+        class FakeContext:
+            def wrap_socket(self, socket, server_hostname):
+                tls_hosts.append(server_hostname)
+                return socket
+
+        conn = us.PinnedHTTPSConnection('proxy.example', 3128, pinned_ip=pinned_ip)
+        conn.set_tunnel('rebinding.example', 443,
+                        headers={'Proxy-Authorization': 'Basic test'})
+        conn._create_connection = create_connection
+        conn._context = FakeContext()
+        conn.connect()
+        assert destinations == [('proxy.example', 3128)]
+        assert b''.join(sent).startswith(f'CONNECT {authority} HTTP/1.1\r\n'.encode())
+        assert f'Host: {authority}\r\n'.encode() in b''.join(sent)
+        assert b'Proxy-Authorization: Basic test\r\n' in b''.join(sent)
+        assert tls_hosts == ['rebinding.example']
 
 
 class TestMediaUrlopenRedirectEndToEnd:
