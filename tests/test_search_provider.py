@@ -3,18 +3,37 @@
 
 import json
 import os
+from io import BytesIO
+from types import SimpleNamespace
+
 import pytest
 
-from gi.repository import Gio, GLib
+from gi.repository import GdkPixbuf, Gio, GLib
 
-from tavern.backend import Package
+from tavern import media, search_service
+from tavern.backend import BrewBackend, Package
+from tavern.brew_links import brew_link_uri
 from tavern.search_provider import TavernSearchProvider
 
 
+@pytest.fixture
+def shell_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    cache = tmp_path / 'tavern'
+    cache.mkdir()
+    return cache
+
+
+def call_provider(provider, method, signature, args):
+    replies = []
+    invocation = SimpleNamespace(return_value=replies.append)
+    provider._handle_method_call(None, None, None, None, method,
+                                 GLib.Variant(signature, args), invocation)
+    reply, = replies
+    return reply.unpack()[0] if reply is not None else None
+
+
 def test_build_search_provider_cache(tmp_path, fresh_logging, monkeypatch):
-    """Test that the backend correctly builds the search provider cache."""
-    from tavern.backend import BrewBackend
-    
     # Mock system platform to test linux filtering
     monkeypatch.setattr('sys.platform', 'linux')
     
@@ -59,148 +78,95 @@ def test_build_search_provider_cache(tmp_path, fresh_logging, monkeypatch):
     assert ff['display_name'] == 'Mozilla Firefox'
 
 
-def test_search_provider_logic(tmp_path, fresh_logging):
-    """Test the search logic of the SearchProvider."""
-    # Write a mock cache file
-    cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, 'linux_packages.json')
-    
+def test_search_provider_logic(shell_cache):
+    """Search matches names, display names and descriptions in rank order."""
     test_data = [
         {'name': 'ripgrep', 'display_name': 'ripgrep', 'description': 'Search tool', 'pkg_type': 'formula'},
         {'name': 'grep', 'display_name': 'grep', 'description': 'Standard grep', 'pkg_type': 'formula'},
         {'name': 'postgresql', 'display_name': 'postgresql', 'description': 'Relational database', 'pkg_type': 'formula'},
         {'name': 'firefox', 'display_name': 'Mozilla Firefox', 'description': 'Web browser', 'pkg_type': 'cask'},
     ]
-    
-    with open(cache_path, 'w') as f:
-        json.dump(test_data, f)
-        
-    # Create provider (mock application)
-    class MockApp:
-        def __init__(self):
-            self.actions = []
-        def get_application_id(self):
-            return 'org.tunaos.tavern'
-        def activate_action(self, name, param):
-            self.actions.append((name, param.get_string()))
-            
-    app = MockApp()
-    provider = TavernSearchProvider(app)
+    (shell_cache / 'linux_packages.json').write_text(json.dumps(test_data))
+    provider = search_service.TavernSearchService()._provider
     
     # Test search
     results = provider._search(["grep"])
     # "grep" exact match should be first, then "ripgrep"
-    assert results == ["grep", "ripgrep"]
+    assert results == ["formula/grep", "formula/ripgrep"]
     
     results = provider._search(["fire"])
-    assert results == ["firefox"]
+    assert results == ["cask/firefox"]
     
     results = provider._search(["SQL"])
-    assert results == ["postgresql"]
-    
-    # Cleanup
-    if os.path.exists(cache_path):
-        os.remove(cache_path)
+    assert results == ["formula/postgresql"]
 
 
-def test_search_provider_dbus_methods(tmp_path, monkeypatch):
-    """Test the _handle_method_call dispatcher of TavernSearchProvider."""
-    # Write a mock cache file in a temporary location
-    cache_dir = os.path.join(str(tmp_path), 'tavern')
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, 'linux_packages.json')
-    
-    test_data = [
-        {'name': 'ripgrep', 'display_name': 'ripgrep', 'description': 'Search tool', 'pkg_type': 'formula'},
-        {'name': 'firefox', 'display_name': 'Mozilla Firefox', 'description': 'Web browser', 'pkg_type': 'cask'},
+def test_search_service_dbus_methods(shell_cache, monkeypatch):
+    (shell_cache / 'linux_packages.json').write_text(json.dumps([
+        {'name': 'same', 'display_name': 'Same formula', 'description': 'CLI', 'pkg_type': 'formula'},
+        {'name': 'same', 'display_name': 'Same cask', 'description': 'Desktop', 'pkg_type': 'cask'},
+    ]))
+    opened = []
+    monkeypatch.setattr(search_service, 'open_brew_link',
+                        lambda target: opened.append(brew_link_uri(target)))
+    provider = search_service.TavernSearchService()._provider
+
+    ids = call_provider(provider, 'GetInitialResultSet', '(as)', (['same'],))
+    assert sorted(ids) == ['cask/same', 'formula/same']
+    assert call_provider(provider, 'GetSubsearchResultSet', '(asas)',
+                         (ids, ['desktop'])) == ['cask/same']
+
+    metas = call_provider(provider, 'GetResultMetas', '(as)',
+                          (['formula/same', 'cask/same', 'unknown'],))
+    assert [(meta['id'], meta['name'], meta['description']) for meta in metas] == [
+        ('formula/same', 'Same formula', 'CLI'),
+        ('cask/same', 'Same cask', 'Desktop'),
+        ('unknown', 'unknown', ''),
     ]
-    with open(cache_path, 'w') as f:
-        json.dump(test_data, f)
-        
-    # Mock GLib.get_user_cache_dir
-    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    assert metas[-1]['icon'][0] == 'themed'
+    for result_id in ids:
+        call_provider(provider, 'ActivateResult', '(sasu)', (result_id, [], 0))
+    assert sorted(opened) == ['brew://cask/same', 'brew://formula/same']
 
-    class MockApp:
-        def __init__(self):
-            self.actions = []
-            self.activated = False
-        def get_application_id(self):
-            return 'org.tunaos.tavern'
-        def activate_action(self, name, param):
-            self.actions.append((name, param.get_string()))
-        def activate(self):
-            self.activated = True
+    call_provider(provider, 'LaunchSearch', '(asu)', (['video', 'editor'], 0))
+    assert opened[-1] == 'brew://search/video%20editor'
 
-    class MockInvocation:
-        def __init__(self):
-            self.returned = None
-            self.error = None
-        def return_value(self, variant):
-            self.returned = variant
-        def return_error_literal(self, code, message):
-            self.error = (code, message)
+    call_provider(provider, 'LaunchSearch', '(asu)', (['tap/owner/repo', 'café+?'], 0))
+    assert opened[-1] == 'brew://search/tap%2Fowner%2Frepo%20caf%C3%A9%2B%3F'
 
-    app = MockApp()
-    provider = TavernSearchProvider(app)
+    errors = []
+    invocation = SimpleNamespace(return_error_literal=lambda *error: errors.append(error))
+    provider._handle_method_call(None, None, None, None, 'UnknownMethod', None, invocation)
+    assert errors == [(Gio.DBusError.UNKNOWN_METHOD, 'Unknown method')]
 
-    # 1. GetInitialResultSet
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox"],))
-    provider._handle_method_call(None, None, None, None, "GetInitialResultSet", params, inv)
-    assert inv.returned is not None
-    assert inv.returned.unpack() == (["firefox"],)
 
-    # 2. GetSubsearchResultSet
-    inv = MockInvocation()
-    params = GLib.Variant("(asas)", ([], ["ripgrep"]))
-    provider._handle_method_call(None, None, None, None, "GetSubsearchResultSet", params, inv)
-    assert inv.returned is not None
-    assert inv.returned.unpack() == (["ripgrep"],)
+@pytest.mark.parametrize(('name', 'filename'), [
+    ('python@3.12', 'icon_python_3.12.png'),
+    ('owner/tap/name', 'icon_owner_tap_name.png'),
+])
+def test_search_provider_finds_icon_written_by_media(shell_cache, monkeypatch, name, filename):
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 32, 32)
+    pixbuf.fill(0x44AA22FF)
+    _, png = pixbuf.save_to_bufferv('png', ['compression'], ['0'])
+    response = BytesIO(png)
+    response.headers = {'Content-Type': 'image/png'}
+    monkeypatch.setattr(media, 'urlopen', lambda request, timeout: response)
 
-    # 3. GetResultMetas
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox", "unknown"],))
-    provider._handle_method_call(None, None, None, None, "GetResultMetas", params, inv)
-    assert inv.returned is not None
-    metas = inv.returned.unpack()[0]
-    # One meta per requested id — unknown ids get a minimal entry so
-    # GNOME Shell's results don't misalign.
-    assert len(metas) == 2
-    assert metas[0]["name"] == "Mozilla Firefox"
-    assert metas[0]["description"] == "Web browser"
-    assert metas[1]["name"] == "unknown"
+    backend = BrewBackend()
+    try:
+        pkg = Package({'name': name}, 'formula')
+        pkg.icon_url = 'https://example.com/icon.png'
+        backend._formulae = [pkg]
+        backend._fetch_icon(pkg)
+        backend._build_search_provider_cache()
+    finally:
+        backend.shutdown()
 
-    # Write a mock icon for firefox to exercise icon path loading
-    icon_path = os.path.join(cache_dir, 'icon_firefox.png')
-    with open(icon_path, 'wb') as f:
-        f.write(b'\x89PNG fake icon bytes')
-    inv = MockInvocation()
-    provider._handle_method_call(None, None, None, None, "GetResultMetas", params, inv)
-    metas = inv.returned.unpack()[0]
-    assert len(metas) == 2
-    # firefox now carries the cached file icon; unknown keeps the themed fallback
-    assert metas[0]["icon"][0] == 'file'
-    assert metas[1]["icon"][0] == 'themed'
-
-    # 4. ActivateResult
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox"],))
-    # Wait, parameters for ActivateResult: (s, as, u) -> (Result, Terms, Timestamp)
-    params = GLib.Variant("(sasu)", ("firefox", [], 0))
-    provider._handle_method_call(None, None, None, None, "ActivateResult", params, inv)
-    assert app.actions == [("show-package", "firefox")]
-
-    # 5. LaunchSearch
-    inv = MockInvocation()
-    params = GLib.Variant("(asu)", (["firefox"], 0))
-    provider._handle_method_call(None, None, None, None, "LaunchSearch", params, inv)
-    assert app.activated is True
-
-    # 6. Unknown method
-    inv = MockInvocation()
-    provider._handle_method_call(None, None, None, None, "UnknownMethod", None, inv)
-    assert inv.error is not None
+    provider = search_service.TavernSearchService()._provider
+    ids = call_provider(provider, 'GetInitialResultSet', '(as)', ([name],))
+    assert ids == [f'formula/{name}']
+    meta, = call_provider(provider, 'GetResultMetas', '(as)', (ids,))
+    assert meta['icon'] == ('file', (shell_cache / filename).as_uri())
 
 
 def test_search_provider_export():

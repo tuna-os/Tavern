@@ -18,6 +18,7 @@ import subprocess
 
 from gi.repository import Gio
 
+from .brew_links import brew_link_uri
 from .logging_util import get_logger
 from .readme_renderer import is_external_link_allowed
 
@@ -90,11 +91,6 @@ def open_flatpak_app_page(app_id):
         return False
     subprocess.Popen(appstream_open_argv(app_id))
     return True
-
-
-def brew_link_uri(target):
-    """The ``brew://`` URI for ``target``; the scheme comes first, so no option can."""
-    return f'brew://{target}'
 
 
 def open_brew_link(target):

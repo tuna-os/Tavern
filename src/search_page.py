@@ -86,6 +86,9 @@ class TavernSearchPage(Adw.Bin):
     def focus_search(self):
         self.search_entry.grab_focus()
 
+    def set_query(self, query):
+        self.search_entry.set_text(query)
+
     def set_packages(self, formulae, casks):
         # Re-run current search with new data
         query = self.search_entry.get_text().strip()
