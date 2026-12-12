@@ -27,3 +27,14 @@ def test_running_app_passes(tmp_path):
 
 def test_clean_exit_passes(tmp_path):
     assert run(tmp_path, 'exit 0\n').returncode == 0
+
+
+def test_bare_name_in_cwd_runs(tmp_path):
+    # release.yml passes a bare file name; timeout(1) must not look it up on PATH.
+    fake = tmp_path / 'fake.AppImage'
+    fake.write_text('#!/bin/sh\nexec sleep 30\n')
+    fake.chmod(0o755)
+    result = subprocess.run(
+        [str(SCRIPT), 'fake.AppImage', '1'], capture_output=True, text=True, cwd=tmp_path
+    )
+    assert result.returncode == 0, result.stderr
