@@ -49,6 +49,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.1.68" date="2026-12-12">
+      <description>
+        <p>Harden Brewfile review and package lookups, web content and link handling, and fix AppImage launch, cache clearing and styling issues.</p>
+      </description>
+    </release>
     <release version="0.1.67" date="2026-12-09">
       <description>
         <p>Read README, release notes and home page text in linear time, cover process-start argument handling with a test gate, keep the open state database when clearing the cache, and apply styling and accessibility fixes.</p>
