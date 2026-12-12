@@ -8,6 +8,28 @@ import re
 
 _ENTRY = re.compile(r'^\s*(cargo|uv|npm|vscode(?:_insiders)?|go|mas|krew|winget)\s+[\"\']([^\"\']+)[\"\']')
 
+# Characters the review dialog cannot display faithfully. Tab, line feed and
+# a carriage return before a line feed are allowed.
+_NOT_SHOWN_AS_WRITTEN = re.compile(
+    '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]|\r(?!\n)')
+
+
+class UnreviewableBrewfile(UnicodeError):
+    """The text has a character that the review dialog cannot display faithfully.
+
+    A subclass of ``UnicodeError`` so the Brewfile page reports it like other
+    decode errors.
+    """
+
+
+def _check_reviewable(source):
+    found = _NOT_SHOWN_AS_WRITTEN.search(source)
+    if found:
+        line = source.count('\n', 0, found.start()) + 1
+        raise UnreviewableBrewfile(
+            f'Line {line} of this Brewfile has the character U+{ord(found.group()):04X}. '
+            'Tavern cannot show it as Homebrew reads it, so the file is not opened for review.')
+
 
 @dataclass(frozen=True)
 class BrewfileDocument:
@@ -19,7 +41,9 @@ class BrewfileDocument:
     def read(cls, path):
         path = str(Path(path).absolute())
         raw = Path(path).read_bytes()
-        return cls(path, raw.decode('utf-8'), hashlib.sha256(raw).hexdigest())
+        source = raw.decode('utf-8')
+        _check_reviewable(source)
+        return cls(path, source, hashlib.sha256(raw).hexdigest())
 
     @property
     def extra_entries(self):
