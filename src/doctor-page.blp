@@ -67,6 +67,17 @@ template $TavernDoctorPage: Adw.Bin {
               label: _("Copy doctor output");
             }
           }
+
+          Button save_button {
+            icon-name: "document-save-symbolic";
+            tooltip-text: _("Save Doctor Output");
+            sensitive: false;
+            valign: center;
+
+            accessibility {
+              label: _("Save doctor output to a file");
+            }
+          }
         }
 
         Button config_button {
