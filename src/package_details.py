@@ -22,6 +22,7 @@ from .asset_loader import AssetLoaderController
 from .external_links import open_web_link
 from .readme_renderer import ReadmeRenderer, is_external_link_allowed
 from .task_binding import PackageTaskBinder
+from .loading_page import add_loading_spinner
 
 _ = gettext.gettext
 
@@ -53,10 +54,7 @@ class TavernPackageDetails(Adw.NavigationPage):
     license_row = Gtk.Template.Child()
     license_label = Gtk.Template.Child()
     security_row = Gtk.Template.Child()
-    security_label = Gtk.Template.Child()
-    info_listbox = Gtk.Template.Child()
     homepage_row = Gtk.Template.Child()
-    homepage_label = Gtk.Template.Child()
     installs_row = Gtk.Template.Child()
     installs_stack = Gtk.Template.Child()
     installs_label = Gtk.Template.Child()
@@ -80,6 +78,7 @@ class TavernPackageDetails(Adw.NavigationPage):
 
     def __init__(self, package=None, backend=None, task_manager=None, **kwargs):
         super().__init__(**kwargs)
+        add_loading_spinner(self.details_stack.get_child_by_name('loading'))
         self._package = package
         self._backend = backend
         self._task_manager = task_manager
@@ -109,7 +108,8 @@ class TavernPackageDetails(Adw.NavigationPage):
         # otherwise the backend's signal ref keeps every visited details
         # page (and its tiles) alive for the lifetime of the app.
         self.connect('hidden', self._on_page_hidden)
-        self.info_listbox.connect('row-activated', self._on_info_row_activated)
+        for row in (self.version_row, self.homepage_row, self.installs_row):
+            row.connect('activated', self._on_info_row_activated)
         self.screenshot_button.connect('clicked', self._on_screenshot_clicked)
 
         # Set cursor for screenshot button
@@ -172,18 +172,18 @@ class TavernPackageDetails(Adw.NavigationPage):
             detail = package.advisory_summary
             if ids:
                 detail = f'{detail} ({ids})'
-            self.security_label.set_label(detail)
+            self.security_row.set_subtitle(detail)
 
         if package.homepage:
             _log.debug('Setting homepage: %s', package.homepage)
-            self.homepage_label.set_label(package.homepage)
+            self.homepage_row.set_subtitle(package.homepage)
             # The homepage is package metadata, so the author of a tap
             # chooses it. The row shows the text but opens only a web link.
             self.homepage_row.set_sensitive(
                 is_external_link_allowed(package.homepage))
         else:
             self.homepage_row.set_sensitive(False)
-            self.homepage_label.set_label(_('Not available'))
+            self.homepage_row.set_subtitle(_('Not available'))
             _log.debug('No homepage for %s', package.name)
 
         # Show the installs row initially with the spinner active
@@ -573,7 +573,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         task = self._task_manager.remove(self._package)
         self._bind_task(task)
 
-    def _on_info_row_activated(self, listbox, row):
+    def _on_info_row_activated(self, row):
         if row == self.version_row and self._package:
             self.emit('package-history-requested', self._package)
         elif (row == self.homepage_row and self._package

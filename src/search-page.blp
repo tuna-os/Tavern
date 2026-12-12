@@ -25,49 +25,28 @@ template $TavernSearchPage: Adw.Bin {
         margin-end: 12;
         maximum-size: 420;
 
-        child: Adw.Bin {
-          halign: fill;
+        child: Box {
+          spacing: 8;
           margin-top: 12;
           margin-bottom: 8;
 
-          child: Box {
-            spacing: 8;
+          SearchEntry search_entry {
+            hexpand: true;
             height-request: 40;
+            placeholder-text: _("Search formulae, casks, and more…");
 
-            Image {
-              icon-name: "system-search-symbolic";
+            accessibility {
+              label: _("Search Homebrew");
             }
+          }
 
-            Text search_entry {
-              hexpand: true;
-              placeholder-text: _("Search formulae, casks, and more…");
-            }
-
-            Gtk.Spinner search_spinner {
-              visible: false;
-              width-request: 16;
-              height-request: 16;
-            }
-
-            Button clear_button {
-              visible: false;
-              icon-name: "edit-clear-symbolic";
-              tooltip-text: _("Clear Search");
-
-              accessibility {
-                label: _("Clear search");
-              }
-
-              styles [
-                "flat",
-                "circular",
-              ]
-            }
-
-            styles [
-              "search-box",
-            ]
-          };
+          Gtk.Spinner search_spinner {
+            visible: false;
+            spinning: true;
+            valign: center;
+            width-request: 16;
+            height-request: 16;
+          }
         };
       }
 
@@ -76,6 +55,7 @@ template $TavernSearchPage: Adw.Bin {
         margin-top: 4;
         margin-bottom: 8;
         spacing: 6;
+        styles ["search-filters"]
 
         ToggleButton filter_all {
           label: _("All");

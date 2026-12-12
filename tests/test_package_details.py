@@ -125,14 +125,14 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     # 1. Version row -> history requested
     hist_reqs = []
     details.connect('package-history-requested', lambda d, p: hist_reqs.append(p))
-    details._on_info_row_activated(None, details.version_row)
+    details.version_row.activate()
     assert len(hist_reqs) == 1
     
     # 2. Homepage row -> launch
-    details._on_info_row_activated(None, details.homepage_row)
+    details.homepage_row.activate()
     
     # 3. Installs row -> present stats
-    details._on_info_row_activated(None, details.installs_row)
+    details.installs_row.activate()
     
     # 4. Screenshot click -> present lightbox
     details._on_screenshot_clicked(None)
@@ -159,9 +159,9 @@ def test_homepage_that_is_not_a_web_link_is_never_launched(tmp_path, monkeypatch
     pkg = Package({'name': 'tap-formula', 'desc': 'd', 'homepage': homepage}, 'formula')
     details = TavernPackageDetails(package=pkg, backend=None, task_manager=None)
 
-    assert details.homepage_label.get_label() == homepage
+    assert details.homepage_row.get_subtitle() == homepage
     assert not details.homepage_row.get_sensitive()
-    details._on_info_row_activated(None, details.homepage_row)
+    details.homepage_row.activate()
     details.on_show_readme_clicked()
     assert launched == []
 
@@ -177,7 +177,7 @@ def test_web_homepage_is_launched(tmp_path, monkeypatch):
     details = TavernPackageDetails(package=pkg, backend=None, task_manager=None)
 
     assert details.homepage_row.get_sensitive()
-    details._on_info_row_activated(None, details.homepage_row)
+    details.homepage_row.activate()
     details.on_show_readme_clicked()
     assert launched == [homepage, homepage]
 

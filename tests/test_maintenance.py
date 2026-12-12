@@ -139,9 +139,12 @@ def test_completed_read_does_not_reopen_closed_dialog(monkeypatch):
 
 def test_maintenance_page_has_redesigned_structure_and_icons():
     page = maintenance_page.MaintenancePage(SimpleNamespace())
-    assert page.scan_button.get_icon_name() == 'security-high-symbolic'
-    assert page.services_button.get_icon_name() == 'view-refresh-symbolic'
-    assert page.view_output_button.get_icon_name() == 'text-x-generic-symbolic'
+    for button, label in (
+        (page.scan_button, 'Scan'),
+        (page.services_button, 'Refresh'),
+        (page.view_output_button, 'View Log'),
+    ):
+        assert button.get_child().get_label() == label
     assert page.security_status_row is not None
     assert page.security_status_icon.get_icon_name() == 'security-high-symbolic'
     page.formula_entry.set_text('ripgrep')
