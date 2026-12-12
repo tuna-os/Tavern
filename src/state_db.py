@@ -122,6 +122,22 @@ class StateDB:
         current = time.time() if now is None else now
         return data, (current - float(updated_at)) > max_age
 
+    def blob_updated_at(self, key):
+        """Return the blob's ``updated_at`` timestamp, or ``None`` on miss/error.
+
+        Reads the timestamp column only; the payload is not decompressed.
+        """
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    'SELECT updated_at FROM blob_cache WHERE key = ?',
+                    (key,),
+                ).fetchone()
+        except sqlite3.Error as err:
+            _log.warning('StateDB blob age read failed for %s: %s', key, err)
+            return None
+        return None if row is None else float(row[0])
+
     def set_blob(self, key, data, updated_at=None):
         """Compress and persist ``data`` as a SQLite BLOB under ``key``."""
         ts = time.time() if updated_at is None else float(updated_at)
