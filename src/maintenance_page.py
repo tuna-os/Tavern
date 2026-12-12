@@ -49,7 +49,10 @@ class MaintenancePage(Adw.NavigationPage):
             description=_('Check installed formulae against known vulnerabilities via OSV.dev.')
         )
 
-        self.scan_button = Gtk.Button(label=_('Scan'), icon_name='security-high-symbolic', valign=Gtk.Align.CENTER)
+        self.scan_button = Gtk.Button(
+            child=Adw.ButtonContent(label=_('Scan'), icon_name='security-high-symbolic'),
+            valign=Gtk.Align.CENTER,
+        )
         self.scan_button.add_css_class('suggested-action')
         self.scan_button.add_css_class('pill')
         self.scan_button.set_tooltip_text(_('Scan Installed Packages'))
@@ -57,18 +60,28 @@ class MaintenancePage(Adw.NavigationPage):
         self.scan_button.connect('clicked', self._scan)
 
         self._security_output = ''
-        self.view_output_button = Gtk.Button(label=_('View Log'), icon_name='text-x-generic-symbolic',
-                                             valign=Gtk.Align.CENTER)
+        self.view_output_button = Gtk.Button(
+            child=Adw.ButtonContent(label=_('View Log'), icon_name='text-x-generic-symbolic'),
+            valign=Gtk.Align.CENTER,
+        )
         self.view_output_button.add_css_class('flat')
         self.view_output_button.set_tooltip_text(_('View raw security scan output'))
+        self.view_output_button.update_property([Gtk.AccessibleProperty.LABEL], [_('View Log')])
         self.view_output_button.set_sensitive(False)
         self.view_output_button.connect('clicked', lambda _b: show_command(
             self.get_root(), _('Security Scan Output'),
             _('Warnings and skipped formulae are part of the report.'), text=self._security_output))
 
-        sec_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        sec_header.append(self.view_output_button)
-        sec_header.append(self.scan_button)
+        sec_header = Gtk.FlowBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            min_children_per_line=1,
+            max_children_per_line=2,
+            column_spacing=6,
+            row_spacing=6,
+            valign=Gtk.Align.CENTER,
+        )
+        for button in (self.view_output_button, self.scan_button):
+            sec_header.append(Gtk.FlowBoxChild(child=button, focusable=False))
         security.set_header_suffix(sec_header)
 
         self.security_status_row = Adw.ExpanderRow(
@@ -102,8 +115,10 @@ class MaintenancePage(Adw.NavigationPage):
             title=_('Background Services'),
             description=_('Manage background services for your user account.')
         )
-        self.services_button = Gtk.Button(label=_('Refresh'), icon_name='view-refresh-symbolic',
-                                          valign=Gtk.Align.CENTER)
+        self.services_button = Gtk.Button(
+            child=Adw.ButtonContent(label=_('Refresh'), icon_name='view-refresh-symbolic'),
+            valign=Gtk.Align.CENTER,
+        )
         self.services_button.add_css_class('pill')
         self.services_button.set_tooltip_text(_('Refresh Services'))
         self.services_button.update_property([Gtk.AccessibleProperty.LABEL], [_('Refresh services')])
@@ -143,7 +158,10 @@ class MaintenancePage(Adw.NavigationPage):
             icon.add_css_class('dim-label')
             row.add_prefix(icon)
 
-            button = Gtk.Button(label=btn_label, icon_name='system-search-symbolic', valign=Gtk.Align.CENTER)
+            button = Gtk.Button(
+                child=Adw.ButtonContent(label=btn_label, icon_name='system-search-symbolic'),
+                valign=Gtk.Align.CENTER,
+            )
             button.set_tooltip_text(btn_label)
             button.update_property([Gtk.AccessibleProperty.LABEL], [btn_label])
             button.connect('clicked', lambda _b, cmd=command, label=title:
@@ -179,11 +197,11 @@ class MaintenancePage(Adw.NavigationPage):
         install_row.add_prefix(icon_inst)
 
         self.version_button = Gtk.Button(
-            label=_('Review Install…'),
-            icon_name='system-software-install-symbolic',
-            valign=Gtk.Align.CENTER
+            child=Adw.ButtonContent(label=_('Review Install…'), icon_name='system-software-install-symbolic'),
+            valign=Gtk.Align.CENTER,
         )
         self.version_button.add_css_class('suggested-action')
+        self.version_button.update_property([Gtk.AccessibleProperty.LABEL], [_('Review Install…')])
         self.version_button.connect('clicked', self._version_install)
         install_row.add_suffix(self.version_button)
         install_row.set_activatable_widget(self.version_button)
@@ -407,40 +425,33 @@ class MaintenancePage(Adw.NavigationPage):
             pill.set_valign(Gtk.Align.CENTER)
             row.add_suffix(pill)
 
-            buttons = Gtk.Box(
-                orientation=Gtk.Orientation.HORIZONTAL,
-                spacing=8,
+            buttons = Gtk.FlowBox(
+                selection_mode=Gtk.SelectionMode.NONE,
+                min_children_per_line=1,
+                max_children_per_line=3,
+                column_spacing=8,
+                row_spacing=8,
                 margin_top=10,
                 margin_bottom=10,
                 margin_start=16,
                 margin_end=16,
-                halign=Gtk.Align.CENTER
             )
 
-            start_btn = Gtk.Button(label=_('Start'), icon_name='media-playback-start-symbolic')
-            if not is_running:
-                start_btn.add_css_class('suggested-action')
-            start_btn.connect('clicked', lambda _b, name=service['name']:
-                              self._service_action(name, 'start', _('Start')))
-            start_btn.set_tooltip_text(_('Start'))
-            start_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Start')])
-            buttons.append(start_btn)
-
-            stop_btn = Gtk.Button(label=_('Stop'), icon_name='media-playback-stop-symbolic')
-            if is_running:
-                stop_btn.add_css_class('destructive-action')
-            stop_btn.connect('clicked', lambda _b, name=service['name']:
-                             self._service_action(name, 'stop', _('Stop')))
-            stop_btn.set_tooltip_text(_('Stop'))
-            stop_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Stop')])
-            buttons.append(stop_btn)
-
-            restart_btn = Gtk.Button(label=_('Restart'), icon_name='view-refresh-symbolic')
-            restart_btn.connect('clicked', lambda _b, name=service['name']:
-                                self._service_action(name, 'restart', _('Restart')))
-            restart_btn.set_tooltip_text(_('Restart'))
-            restart_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Restart')])
-            buttons.append(restart_btn)
+            for action, label, icon_name, css_class in (
+                ('start', _('Start'), 'media-playback-start-symbolic',
+                 None if is_running else 'suggested-action'),
+                ('stop', _('Stop'), 'media-playback-stop-symbolic',
+                 'destructive-action' if is_running else None),
+                ('restart', _('Restart'), 'view-refresh-symbolic', None),
+            ):
+                button = Gtk.Button(child=Adw.ButtonContent(label=label, icon_name=icon_name))
+                if css_class:
+                    button.add_css_class(css_class)
+                button.connect('clicked', lambda _b, name=service['name'], action=action, label=label:
+                               self._service_action(name, action, label))
+                button.set_tooltip_text(label)
+                button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+                buttons.append(Gtk.FlowBoxChild(child=button, focusable=False))
 
             row.add_row(buttons)
             self.services_list.append(row)

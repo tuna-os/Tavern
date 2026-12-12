@@ -15,6 +15,9 @@ template $TavernDoctorPage: Adw.Bin {
         main_columns.orientation: vertical;
         sidebar_box.width-request: -1;
         sidebar_separator.orientation: horizontal;
+        detail_clamp.margin-top: 8;
+        detail_clamp.margin-bottom: 8;
+        detail_placeholder.icon-name: "";
       }
     }
 
@@ -145,7 +148,7 @@ template $TavernDoctorPage: Adw.Bin {
                 valign: start;
 
                 styles [
-                  "boxed-list"
+                  "navigation-sidebar"
                 ]
               }
             }
@@ -167,7 +170,7 @@ template $TavernDoctorPage: Adw.Bin {
             hexpand: true;
             vexpand: true;
 
-            Adw.Clamp {
+            Adw.Clamp detail_clamp {
               maximum-size: 800;
               tightening-threshold: 680;
               margin-start: 24;
@@ -182,20 +185,12 @@ template $TavernDoctorPage: Adw.Bin {
                 vexpand: true;
 
                 /* Placeholder when nothing is selected */
-                Label detail_placeholder {
-                  label: _("Select an issue to see its details");
-                  valign: center;
-                  halign: center;
+                Adw.StatusPage detail_placeholder {
+                  icon-name: "dialog-information-symbolic";
+                  title: _("Ready to check");
                   vexpand: true;
-                  wrap: true;
-                  justify: center;
-                  margin-top: 80;
-                  margin-bottom: 80;
 
-                  styles [
-                    "title-3",
-                    "dim-label"
-                  ]
+                  styles ["compact"]
                 }
 
                 /* Content of the selected issue */

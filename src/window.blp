@@ -105,32 +105,14 @@ template $TavernWindow: Adw.ApplicationWindow {
           content: Stack content_stack {
             StackPage {
               name: "loading";
-              child: Box {
-                halign: fill;
-                valign: center;
-                orientation: vertical;
-                spacing: 6;
+              child: Adw.StatusPage loading_page {
+                title: _("Loading Homebrew Content…");
+                styles ["compact"]
 
-                Gtk.Spinner {
-                  width-request: 64;
-                  height-request: 64;
-                  margin-bottom: 18;
-                }
-
-                Label loading_label {
-                  label: _("Loading Homebrew Content…");
-                  wrap: true;
-                  justify: center;
-                  margin-bottom: 24;
-                  styles ["title-3"]
-                }
-
-                ProgressBar loading_progress_bar {
-                  valign: center;
+                child: ProgressBar loading_progress_bar {
                   halign: center;
                   width-request: 280;
-                  margin-bottom: 12;
-                }
+                };
               };
             }
 

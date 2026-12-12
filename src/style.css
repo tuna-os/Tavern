@@ -12,6 +12,12 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
+.package-tile:focus-visible,
+flowboxchild:focus-visible > .package-tile {
+  outline: 2px solid @accent_color;
+  outline-offset: -2px;
+}
+
 /* .activating is added/removed in Python on gesture press/release */
 .package-tile.activating {
   background-color: alpha(@window_fg_color, 0.08);
@@ -67,22 +73,14 @@
   margin-top: 2px;
 }
 
-/* ===== Search box ===== */
-.search-box {
-  border-radius: 12px;
-  padding: 6px 10px;
-  background-color: @card_bg_color;
-  border: 1px solid alpha(@borders, 0.5);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
-}
-
-.search-box:focus-within {
-  border-color: @accent_color;
-  box-shadow: 0 0 0 2px alpha(@accent_color, 0.25);
-}
-
-
 /* .success, .error and .warning come from libadwaita; do not redefine them. */
+
+/* Keep the search row within the search page's 360px breakpoint. */
+.search-filters > button.pill {
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
 
 /* ===== pill buttons ===== */
 .medium-pill {

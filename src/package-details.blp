@@ -22,21 +22,9 @@ template $TavernPackageDetails: Adw.NavigationPage {
       StackPage {
         name: "loading";
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Gtk.Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
-
-          Label {
-            label: _("Loading…");
-            styles ["dim-label"]
-          }
+        child: Adw.StatusPage {
+          title: _("Loading…");
+          styles ["compact"]
         };
       }
 
@@ -204,167 +192,96 @@ template $TavernPackageDetails: Adw.NavigationPage {
                   styles ["title-2"]
                 }
 
-                ListBox info_listbox {
+                ListBox {
                   selection-mode: none;
                   styles ["boxed-list"]
 
-                  ListBoxRow version_row {
+                  Adw.ActionRow version_row {
+                    title: _("Version");
                     activatable: true;
-                    
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
 
-                      Label {
-                        label: _("Version");
-                        xalign: 0.0;
-                        hexpand: true;
+                    [suffix]
+                    Label version_label {
+                      xalign: 1.0;
+                      wrap: true;
+                      wrap-mode: word_char;
+                      width-chars: 12;
+                      max-width-chars: 24;
+                      styles ["dim-label"]
+                    }
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      styles ["dim-label"]
+                    }
+                  }
+
+                  Adw.ActionRow license_row {
+                    title: _("License");
+                    visible: false;
+
+                    [suffix]
+                    Label license_label {
+                      xalign: 1.0;
+                      wrap: true;
+                      wrap-mode: word_char;
+                      width-chars: 12;
+                      max-width-chars: 24;
+                      styles ["dim-label"]
+                    }
+                  }
+
+                  Adw.ActionRow security_row {
+                    title: _("Security");
+                    use-markup: false;
+                    subtitle-selectable: true;
+                    visible: false;
+
+                    [prefix]
+                    Image {
+                      icon-name: "security-low-symbolic";
+                      styles ["warning"]
+                    }
+                  }
+
+                  Adw.ActionRow homepage_row {
+                    title: _("Homepage");
+                    use-markup: false;
+                    subtitle-selectable: true;
+                    activatable: true;
+                  }
+
+                  Adw.ActionRow installs_row {
+                    title: _("Installs (90 days)");
+                    activatable: true;
+
+                    [suffix]
+                    Stack installs_stack {
+                      valign: center;
+
+                      StackPage {
+                        name: "spinner";
+                        child: Spinner {
+                          spinning: true;
+                        };
                       }
 
-                      Label version_label {
-                        xalign: 1.0;
-                        styles ["dim-label"]
-                      }
-
-                      Image {
-                          icon-name: "go-next-symbolic";
+                      StackPage {
+                        name: "label";
+                        child: Label installs_label {
+                          xalign: 1.0;
                           styles ["dim-label"]
+                        };
                       }
+                    }
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      styles ["dim-label"]
                     }
                   }
-
-                  ListBoxRow license_row {
-                    activatable: false;
-                    visible: false;
-                    
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Label {
-                        label: _("License");
-                        xalign: 0.0;
-                        hexpand: true;
-                      }
-
-                      Label license_label {
-                        xalign: 1.0;
-                        ellipsize: end;
-                        max-width-chars: 30;
-                        styles ["dim-label"]
-                      }
-                    }
-                  }
-
-                  ListBoxRow security_row {
-                    activatable: false;
-                    visible: false;
-
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Image {
-                        icon-name: "security-low-symbolic";
-                        styles ["warning"]
-                      }
-
-                      Label {
-                        label: _("Security");
-                        xalign: 0.0;
-                        hexpand: true;
-                      }
-
-                      Label security_label {
-                        xalign: 1.0;
-                        wrap: true;
-                        selectable: true;
-                        max-width-chars: 36;
-                        styles ["warning"]
-                      }
-                    }
-                  }
-
-                  ListBoxRow homepage_row {
-                    activatable: true;
-                    
-                    Box {
-                      orientation: vertical;
-                      spacing: 4;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Label {
-                        label: _("Homepage");
-                        xalign: 0.0;
-                      }
-
-                      Label homepage_label {
-                        xalign: 0.0;
-                        wrap: true;
-                        selectable: true;
-                        styles ["dim-label", "caption"]
-                      }
-                    }
-                  }
-
-
-
-                    ListBoxRow installs_row {
-                      activatable: true;
-                      
-                      Box {
-                        orientation: horizontal;
-                        spacing: 12;
-                        margin-start: 12;
-                        margin-end: 12;
-                        margin-top: 10;
-                        margin-bottom: 10;
-
-                        Label {
-                          label: _("Installs (90 days)");
-                          xalign: 0.0;
-                          hexpand: true;
-                        }
-
-                        Stack installs_stack {
-
-                           StackPage {
-                             name: "spinner";
-                             child: Spinner installs_spinner {
-                               spinning: true;
-                             };
-                           }
-
-                           StackPage {
-                             name: "label";
-                             child: Label installs_label {
-                               xalign: 1.0;
-                               styles ["dim-label"]
-                             };
-                           }
-                        }
-
-                        Image {
-                            icon-name: "go-next-symbolic";
-                            styles ["dim-label"]
-                        }
-                      }
-                    }
                 }
               }
 
