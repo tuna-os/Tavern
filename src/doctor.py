@@ -1,7 +1,7 @@
 """Read-only Homebrew diagnostics, independent of GTK."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import gettext
 import hashlib
 import json
@@ -44,7 +44,6 @@ class DoctorReport:
     issues: tuple
     raw_output: str
     tier: object = None
-    warnings: str = ''
 
 # Display order for the Doctor list; unsupported is the least supported state.
 SEVERITY_ORDER = ('unsupported', 'error', 'warning')
@@ -406,7 +405,7 @@ def parse_report(output, returncode):
     # brew doctor exits 1 when it has warnings. Other command failures must
     # not become a healthy report or hide behind a partial warning transcript.
     if returncode not in (0, 1) or (returncode == 1 and not issues):
-        raise DoctorError(text.strip() or f'brew doctor exited with status {returncode}')
+        raise DoctorError(text.strip() or _('brew doctor exited with status {status}').format(status=returncode))
     order = {'unsupported': 0, 'error': 1, 'warning': 2}
     issues.sort(key=lambda issue: order[issue.severity])
     return DoctorReport(tuple(issues), text)
@@ -436,7 +435,7 @@ def parse_json_report(text, returncode):
         issues.sort(key=lambda issue: issue.severity != 'unsupported')
         return DoctorReport(tuple(issues), text, tier)
     except (KeyError, TypeError, ValueError) as error:
-        raise DoctorError(f'Invalid Homebrew diagnostic JSON: {error}') from error
+        raise DoctorError(_('Invalid Homebrew diagnostic JSON: {error}').format(error=error)) from error
 
 def _json_issue(title, finding, severity):
     """Build one issue from a Homebrew 7 finding, parsing its body into blocks.
@@ -469,12 +468,12 @@ def _json_issue(title, finding, severity):
     blocks = parse_blocks(body_lines)
     affects = finding.get('affects', [])
     if isinstance(affects, list) and any(item not in text for item in affects):
-        blocks = blocks + (DoctorBlock(type=_BLOCK_DATA, value=tuple(affects), caption='Affects:',
+        blocks = blocks + (DoctorBlock(type=_BLOCK_DATA, value=tuple(affects), caption=_('Affects:'),
                                        preceded_by_blank_line=True),)
     links = finding.get('links', [])
     if isinstance(links, list) and any(link not in text for link in links):
         parsed = [DoctorLink(url=link, role='reference') for link in links if link not in text]
-        blocks = blocks + (DoctorBlock(type=_BLOCK_LINK, value=tuple(parsed), caption='More information:',
+        blocks = blocks + (DoctorBlock(type=_BLOCK_LINK, value=tuple(parsed), caption=_('More information:'),
                                        preceded_by_blank_line=True),)
     body = '\n'.join(body_lines)
     return DoctorIssue(title, body, severity, blocks)
@@ -498,6 +497,19 @@ def run_doctor(runner):
     return result
 
 
+def _parse_result(stdout, returncode, stderr, doctor_json):
+    parser = parse_json_report if doctor_json else parse_report
+    try:
+        report = parser(stdout, returncode)
+    except DoctorError as error:
+        if not stderr:
+            raise
+        raise DoctorError(f'{error}\n{stderr}') from error
+    # Stderr can include Homebrew progress even when there is a usable report.
+    # Keep that transcript in Raw Output, not in the error presentation.
+    return replace(report, raw_output=f'{report.raw_output}\n\n{stderr}') if stderr else report
+
+
 class DoctorService:
     """Cache successful reports in memory and SQLite; serialize concurrent reads."""
 
@@ -517,20 +529,12 @@ class DoctorService:
     def _parse_cached_payload(self, payload):
         if not isinstance(payload, dict):
             return None
-        stdout = payload.get('stdout', '')
-        returncode = payload.get('returncode', 0)
-        stderr = payload.get('stderr', '') or ''
-        doctor_json = bool(payload.get('doctor_json', False))
-        parser = parse_json_report if doctor_json else parse_report
-        report = parser(stdout, returncode)
-        if stderr:
-            report = DoctorReport(
-                report.issues,
-                report.raw_output + '\n\n' + stderr,
-                report.tier,
-                stderr,
-            )
-        return report
+        return _parse_result(
+            payload.get('stdout', ''),
+            payload.get('returncode', 0),
+            payload.get('stderr', '') or '',
+            bool(payload.get('doctor_json', False)),
+        )
 
     def load(self, force=False):
         with self._lock:
@@ -550,14 +554,7 @@ class DoctorService:
             result = self._runner()
             stderr = getattr(result, 'stderr', '') or ''
             doctor_json = bool(getattr(result, 'doctor_json', False))
-            try:
-                parser = parse_json_report if doctor_json else parse_report
-                report = parser(result.stdout or '', result.returncode)
-            except DoctorError as error:
-                raise DoctorError(str(error) + ('\n' + stderr if stderr else '')) from error
-            if stderr:
-                report = DoctorReport(report.issues,
-                                      report.raw_output + '\n\n' + stderr, report.tier, stderr)
+            report = _parse_result(result.stdout or '', result.returncode, stderr, doctor_json)
             self._report = report
             self._reported_at = self._clock()
             if self._state_db is not None:

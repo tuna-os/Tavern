@@ -111,15 +111,17 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     # Task finish (failed)
     details._task.error_detail = 'Untap error'
     details._on_task_finished(details._task, False)
-    assert details.error_label.get_label() == 'Untap error'
-    assert details.error_label.get_visible() is True
+    assert details.operation_error_banner.get_title() == 'Untap error'
+    assert details.operation_error_banner.get_revealed()
     
     # Update click
     pkg_rg.installed = True
     details._update_buttons()
     details._on_update_clicked(None)
     assert details._task is not None
+    assert details.operation_error_banner.get_revealed()
     details._on_task_finished(details._task, True)
+    assert not details.operation_error_banner.get_revealed()
     
     # Test row activations
     # 1. Version row -> history requested
@@ -136,6 +138,29 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     
     # 4. Screenshot click -> present lightbox
     details._on_screenshot_clicked(None)
+
+
+def test_long_operation_error_remains_readable_and_resets(monkeypatch):
+    dialogs = []
+    monkeypatch.setattr(Adw.AlertDialog, 'present', lambda dialog, parent: dialogs.append(dialog))
+
+    pkg = Package({'name': 'ripgrep'}, 'formula')
+    details = TavernPackageDetails(package=pkg)
+    task = Task(pkg, TaskOperation.INSTALL)
+    details._bind_task(task)
+    error = 'Error: failed to download <ripgrep>\n' + 'a' * 400 + '\nEnd of error.'
+    task._set_failed(error)
+
+    details.operation_error_banner.emit('button-clicked')
+    view = dialogs.pop().get_extra_child().get_child()
+    buffer = view.get_buffer()
+    assert buffer.get_text(*buffer.get_bounds(), False) == error
+
+    retry = Task(pkg, TaskOperation.INSTALL)
+    details._bind_task(retry)
+    retry._set_failed()
+    assert not details.operation_error_banner.get_revealed()
+
 
 def test_package_details_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

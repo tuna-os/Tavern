@@ -18,6 +18,7 @@ src/package_tile.py
 src/search-page.blp
 src/search_page.py
 src/stats-dialog.blp
+src/stats_dialog.py
 src/tap-page.blp
 src/tap_page.py
 src/doctor-page.blp

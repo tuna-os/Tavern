@@ -121,8 +121,7 @@ class TavernDoctorPage(Adw.Bin):
             return False
 
         self._report = report
-        self.error_label.set_visible(bool(report.warnings))
-        self.error_label.set_label(report.warnings)
+        self.error_label.set_visible(False)
         self.status_label.set_label(_('Warnings found') if report.issues else _('No problems found'))
         if report.tier is not None:
             self.status_label.set_label(self.status_label.get_label() + ' — ' +

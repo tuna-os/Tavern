@@ -43,9 +43,10 @@ class TavernBrewfilePage(Adw.Bin):
     flatpaks_flow = Gtk.Template.Child()
     install_all_button = Gtk.Template.Child()
     remove_all_button = Gtk.Template.Child()
-    source_button = Gtk.Template.Child()
-    deps_button = Gtk.Template.Child()
-    source_notice = Gtk.Template.Child()
+    source_row = Gtk.Template.Child()
+    deps_row = Gtk.Template.Child()
+    source_group = Gtk.Template.Child()
+    source_error = Gtk.Template.Child()
     extra_entries_label = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
@@ -55,7 +56,6 @@ class TavernBrewfilePage(Adw.Bin):
         self.runner = None
         self._brewfile_path = None
         self._document = None
-        self._default_notice = self.source_notice.get_label()
         self.parsed_data = None
         self._packages = []
         self._flatpak_errors = {}
@@ -64,11 +64,10 @@ class TavernBrewfilePage(Adw.Bin):
         self._flatpak_error_lock = threading.Lock()
         self._cask_error_lock = threading.Lock()
         
-        # Connect button signals
         self.install_all_button.connect('clicked', self._on_install_all_clicked)
         self.remove_all_button.connect('clicked', self._on_remove_all_clicked)
-        self.source_button.connect('clicked', self._show_source)
-        self.deps_button.connect('clicked', self._show_dependencies)
+        self.source_row.connect('activated', self._show_source)
+        self.deps_row.connect('activated', self._show_dependencies)
 
     def set_backend_and_manager(self, backend, task_manager):
         """Set the backend and task manager after widget creation."""  
@@ -87,15 +86,18 @@ class TavernBrewfilePage(Adw.Bin):
         self._brewfile_path = path
         self._packages = []
         self._tile_map = {}
-        self.source_notice.set_label(self._default_notice)
         try:
             self._document = BrewfileDocument.read(path)
         except (OSError, UnicodeError) as error:
             self._document = None
             self.parsed_data = None
-            self.source_notice.set_label(str(error))
+            self.source_group.set_visible(False)
+            self.source_error.set_label(str(error))
+            self.source_error.set_visible(True)
             self.brewfile_stack.set_visible_child_name('content')
             return
+        self.source_error.set_visible(False)
+        self.source_group.set_visible(True)
         self.extra_entries_label.set_label('\n'.join(
             f'{kind}: {name}' for kind, name in self._document.extra_entries))
         
@@ -490,13 +492,13 @@ class TavernBrewfilePage(Adw.Bin):
         if pkg:
             self.emit('install-requested', pkg)
 
-    def _show_source(self, _button):
+    def _show_source(self, _row):
         if self._document is not None:
             show_command(self.get_root(), _('Complete Brewfile'),
                          _('The tiles do not evaluate Ruby conditions. This is the full source.'),
                          text=self._document.source)
 
-    def _show_dependencies(self, _button):
+    def _show_dependencies(self, _row):
         document = self._document
         if document is None:
             return

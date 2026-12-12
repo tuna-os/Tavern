@@ -140,6 +140,8 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     # Trigger row selected
     page._on_tap_row_selected(page.tap_list, rows[0])
     assert page._selected_tap == 'already/tapped' # Sorted order
+    assert rows[0].get_subtitle() == 'No packages'
+    assert page.tap_count_label.get_label() == '0 packages'
     assert page.remove_tap_button.get_sensitive() is True
     
     # Trigger row selected with None
@@ -160,6 +162,8 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     
     # Re-select row 1 (which contains ripgrep)
     page._on_tap_row_selected(page.tap_list, rows[1])
+    assert rows[1].get_subtitle() == '1 formula'
+    assert page.tap_count_label.get_label() == '1 package'
     target_tile = page.packages_flow.get_first_child().get_child()
     
     page._on_tile_clicked(target_tile)
@@ -197,6 +201,8 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     # Trigger failed cb
     cb(False, 'Failed output\nerror log')
     assert 'Failed to add tap: Failed output' in page._last_op
+    cb(False, '')
+    assert page._last_op == 'Failed to add tap'
     
     # Test remove tap
     page._selected_tap = 'test/tap'

@@ -24,7 +24,14 @@ def test_report_error_and_recovery(monkeypatch):
     assert page.error_label.get_visible()
     assert page._report is report
     assert 'previous report shown' in page.status_label.get_label()
-    page._complete(parse_report('Ready to brew', 0), None)
+    progress = '==> Downloading metadata'
+    service = doctor.DoctorService(lambda: SimpleNamespace(
+        stdout='Ready to brew', stderr=progress, returncode=0,
+    ))
+    page._complete(service.load(), None)
+    assert not page.error_label.get_visible()
+    page._copy_output(None)
+    assert progress in copied[-1]
     assert page.status_label.get_label() == 'No problems found'
     assert not page.findings_list.get_visible()
 

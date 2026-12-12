@@ -2,8 +2,6 @@ using Gtk 4.0;
 using Adw 1;
 
 template $TavernStatsDialog: Adw.Dialog {
-  width-request: 360;
-  height-request: 450;
   content-width: 400;
   content-height: 500;
   
@@ -17,127 +15,137 @@ template $TavernStatsDialog: Adw.Dialog {
       };
     }
 
-    content: Box {
-      orientation: vertical;
-      spacing: 24;
-      margin-top: 24;
-      margin-bottom: 24;
-      margin-start: 24;
-      margin-end: 24;
+    content: ScrolledWindow {
+      hscrollbar-policy: never;
 
-      Label total_installs_label {
-        styles ["title-1"]
-        halign: center;
-        margin-bottom: 8;
-      }
-
-      Box {
+      child: Box {
         orientation: vertical;
-        spacing: 12;
+        spacing: 24;
+        margin-top: 24;
+        margin-bottom: 24;
+        margin-start: 24;
+        margin-end: 24;
 
-        Label {
-          label: _("Installs over time");
-          styles ["title-4"]
-          halign: start;
+        Label total_installs_label {
+          styles ["title-1"]
+          halign: center;
+          justify: center;
+          wrap: true;
+          margin-bottom: 8;
         }
 
-        ListBox {
-          selection-mode: none;
-          styles ["boxed-list"]
-
-          Adw.ActionRow row_30d {
-            title: _("Last 30 days");
-            [suffix]
-            Label count_30d {
-              styles ["dim-label"]
-            }
-          }
-
-          Adw.ActionRow row_90d {
-            title: _("Last 90 days");
-            [suffix]
-            Label count_90d {
-              styles ["dim-label"]
-            }
-          }
-
-          Adw.ActionRow row_365d {
-            title: _("Last 365 days");
-            [suffix]
-            Label count_365d {
-              styles ["dim-label"]
-            }
-          }
-        }
-      }
-
-      Box {
-        orientation: vertical;
-        spacing: 12;
-        margin-top: 8;
-
-        Label {
-          label: _("Comparison");
-          styles ["title-4"]
-          halign: start;
-        }
-
-        /* Simple bar chart container */
         Box {
           orientation: vertical;
           spacing: 12;
-          styles ["card"]
-          margin-top: 18;
-          margin-bottom: 18;
-          margin-start: 18;
-          margin-end: 18;
 
-          /* 30d Bar */
-          Box {
-            orientation: horizontal;
-            spacing: 8;
-            Label { label: _("30d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
-            Box {
-              hexpand: true;
-              valign: center;
-              ProgressBar bar_30d {
-                hexpand: true;
-                styles ["stats-bar"]
-              }
-            }
+          Label {
+            label: _("Installs over time");
+            styles ["title-4"]
+            halign: start;
+            wrap: true;
           }
 
-          /* 90d Bar */
-          Box {
-            orientation: horizontal;
-            spacing: 8;
-            Label { label: _("90d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
-            Box {
-              hexpand: true;
-              valign: center;
-              ProgressBar bar_90d {
-                hexpand: true;
-                styles ["stats-bar"]
-              }
-            }
-          }
+          ListBox {
+            selection-mode: none;
+            styles ["boxed-list"]
 
-          /* 365d Bar */
-          Box {
-            orientation: horizontal;
-            spacing: 8;
-            Label { label: _("365d"); width-request: 40; xalign: 1.0; styles ["dim-label", "caption"] }
-            Box {
-              hexpand: true;
-              valign: center;
-              ProgressBar bar_365d {
-                hexpand: true;
-                styles ["stats-bar"]
-              }
+            Adw.ActionRow row_30d {
+              title: _("Last 30 days");
+            }
+
+            Adw.ActionRow row_90d {
+              title: _("Last 90 days");
+            }
+
+            Adw.ActionRow row_365d {
+              title: _("Last 365 days");
             }
           }
         }
-      }
+
+        Box comparison {
+          orientation: vertical;
+          spacing: 12;
+          margin-top: 8;
+
+          Label {
+            label: _("Comparison");
+            styles ["title-4"]
+            halign: start;
+            wrap: true;
+          }
+
+          Grid {
+            column-spacing: 8;
+            row-spacing: 12;
+            styles ["card"]
+            margin-top: 18;
+            margin-bottom: 18;
+            margin-start: 18;
+            margin-end: 18;
+
+            Label {
+              label: _("30d");
+              halign: end;
+              styles ["dim-label", "caption"]
+              layout { column: 0; row: 0; }
+            }
+
+            ProgressBar bar_30d {
+              hexpand: true;
+              valign: center;
+              styles ["stats-bar"]
+              layout { column: 1; row: 0; }
+            }
+
+            Label chart_count_30d {
+              halign: end;
+              styles ["caption"]
+              layout { column: 2; row: 0; }
+            }
+
+            Label {
+              label: _("90d");
+              halign: end;
+              styles ["dim-label", "caption"]
+              layout { column: 0; row: 1; }
+            }
+
+            ProgressBar bar_90d {
+              hexpand: true;
+              valign: center;
+              styles ["stats-bar"]
+              layout { column: 1; row: 1; }
+            }
+
+            Label chart_count_90d {
+              halign: end;
+              styles ["caption"]
+              layout { column: 2; row: 1; }
+            }
+
+            Label {
+              label: _("365d");
+              halign: end;
+              styles ["dim-label", "caption"]
+              layout { column: 0; row: 2; }
+            }
+
+            ProgressBar bar_365d {
+              hexpand: true;
+              valign: center;
+              styles ["stats-bar"]
+              layout { column: 1; row: 2; }
+            }
+
+            Label chart_count_365d {
+              halign: end;
+              styles ["caption"]
+              layout { column: 2; row: 2; }
+            }
+          }
+        }
+      };
     };
   };
 }
