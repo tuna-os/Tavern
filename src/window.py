@@ -217,8 +217,8 @@ class TavernWindow(Adw.ApplicationWindow):
     def _find_package_by_name(self, package_name):
         return self.deeplink_router.find_package_by_name(package_name)
 
-    def open_package_by_name(self, package_name, show_not_found=True):
-        return self.deeplink_router.open_package_by_name(package_name, show_not_found)
+    def open_package_by_name(self, package_name, show_not_found=True, *, kind=None):
+        return self.deeplink_router.open_package_by_name(package_name, show_not_found, kind=kind)
 
     def _show_deeplink_message(self, message):
         self.toast_overlay.add_toast(_plain_toast(message))
@@ -479,9 +479,14 @@ class TavernWindow(Adw.ApplicationWindow):
 
     def _on_search_action(self, action, param):
         """Jump to the Search page and focus its entry (header button / Ctrl+F)."""
+        self.open_search()
+
+    def open_search(self, query=None):
+        self.navigation_view.pop_to_tag('main')
         self.main_stack.set_visible_child_name('search')
-        if hasattr(self.search_page, 'focus_search'):
-            self.search_page.focus_search()
+        if query is not None:
+            self.search_page.set_query(query)
+        self.search_page.focus_search()
 
     def _on_refresh(self, action, param):
         _log.info('Manual refresh triggered')

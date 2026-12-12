@@ -11,7 +11,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import GLib, GdkPixbuf
 
 from .backend_icons import ico_to_png as _ico_to_png
-from .cache_policy import cache_manager_for
+from .cache_policy import cache_manager_for, cache_slug as _cache_slug, icon_cache_name
 from .url_security import assert_safe_media_url, build_safe_opener
 from .logging_util import get_logger
 
@@ -22,21 +22,6 @@ _log = get_logger('media')
 # malicious README pointing at a multi-GB image is a failed fetch, not an
 # OOM / decompression-bomb on the caller's machine.
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MiB — plenty for any real icon/screenshot
-
-# Package names flow into cache filenames. They can come from a malicious
-# tap's formula/cask .rb (``cask "../../../../foo"``) or a crafted Brewfile,
-# so restrict to a safe charset instead of interpolating verbatim.
-_CACHE_SAFE = re.compile(r'[^A-Za-z0-9._-]+')
-
-
-def _cache_slug(name):
-    """Fold an untrusted package name into a safe single path component."""
-    slug = _CACHE_SAFE.sub('_', name or '').strip('._')
-    # Consecutive dots would read as ``..`` to path parsers; collapse them so
-    # no traversal component survives (single dots stay — legitimate in names).
-    slug = re.sub(r'\.{2,}', '_', slug).strip('._')
-    return slug or 'unnamed'
-
 
 # The three functions below read text that a stranger wrote: a README, or the
 # home page of a package. Each reads the text once. A pattern such as
@@ -236,7 +221,7 @@ class MediaMixin:
     def _fetch_icon(self, package):
         """Try multiple icon sources for a package. Returns a pixbuf or None."""
         _log.debug('Fetching icon for %s', package.name)
-        icon_path = os.path.join(self._cache_dir, f'icon_{_cache_slug(package.name)}.png')
+        icon_path = os.path.join(self._cache_dir, icon_cache_name(package.name))
 
         if os.path.exists(icon_path):
             try:

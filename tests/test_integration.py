@@ -1,9 +1,10 @@
 # test_integration.py - Headless end-to-end integration tests for Tavern
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import sys
 import os
 import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 import pytest
 from gi.repository import Gio, GLib, Gtk, Adw
 
@@ -58,42 +59,17 @@ def test_application_show_package(monkeypatch, tmp_path):
     
     app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestShow")
     
-    # Mock activate
-    monkeypatch.setattr(app, 'activate', lambda: setattr(app, '_activated', True))
+    win = Mock()
+    monkeypatch.setattr(app, 'props', SimpleNamespace(active_window=win))
+    monkeypatch.setattr(app, 'activate', app.do_activate)
+    monkeypatch.setattr(app, '_ensure_css', lambda display: None)
     
     # Activate show-package action
     show_pkg_action = app.lookup_action('show-package')
     assert show_pkg_action is not None
     
     show_pkg_action.activate(GLib.Variant('s', 'ripgrep'))
-    assert app._package_to_open == 'ripgrep'
-    assert getattr(app, '_activated', False) is True
-
-def test_application_command_line_parsing(monkeypatch, tmp_path):
-    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
-    
-    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestCmd")
-    monkeypatch.setattr(app, 'activate', lambda: None)
-    
-    # Test --package and --brewfile parsing
-    sys_argv_mock = ["tavern", "--package", "ripgrep", "--brewfile", "/path/to/my.Brewfile"]
-    monkeypatch.setattr(sys, "argv", sys_argv_mock)
-    
-    exit_code = app.do_command_line(None)
-    assert exit_code == 0
-    assert app._package_to_open == "ripgrep"
-    assert app._brewfile_to_open == "/path/to/my.Brewfile"
-    
-    # Test --package= and --brewfile= format
-    app2 = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestCmd2")
-    monkeypatch.setattr(app2, 'activate', lambda: None)
-    sys_argv_mock2 = ["tavern", "--package=wget", "--brewfile=/another.Brewfile"]
-    monkeypatch.setattr(sys, "argv", sys_argv_mock2)
-    
-    exit_code2 = app2.do_command_line(None)
-    assert exit_code2 == 0
-    assert app2._package_to_open == "wget"
-    assert app2._brewfile_to_open == "/another.Brewfile"
+    win.open_package_by_name.assert_called_once_with('ripgrep', kind=None)
 
 def test_application_activate_and_open(monkeypatch, tmp_path):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
@@ -119,7 +95,7 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
             self.presented = True
         def open_brewfile(self, path):
             self.opened_brewfile = path
-        def open_package_by_name(self, name):
+        def open_package_by_name(self, name, *, kind=None):
             self.opened_pkg = name
             
     monkeypatch.setattr(app_mod, 'TavernWindow', MockTavernWindow)
@@ -128,7 +104,7 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
     monkeypatch.setattr(Gtk.StyleContext, 'add_provider_for_display', lambda *args: None)
     
     # First activate (creates window)
-    app._package_to_open = 'ripgrep'
+    app._queue_argument_uri('brew://ripgrep')
     app._brewfile_to_open = '/my.Brewfile'
     app.do_activate()
     
@@ -139,7 +115,7 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
     assert win.opened_brewfile == '/my.Brewfile'
     
     # Second activate (window already exists)
-    app._package_to_open = 'git'
+    app._queue_argument_uri('brew://git')
     app.do_activate()
     assert win.opened_pkg == 'git'
     
