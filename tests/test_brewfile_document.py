@@ -36,6 +36,39 @@ def test_read_rejects_non_utf8(tmp_path):
         BrewfileDocument.read(path)
 
 
+# Each row has a character the review dialog cannot display faithfully.
+@pytest.mark.parametrize('text, code_point, line', [
+    ('brew "git"\n# tools \x00\nsystem "true"\n', 'U+0000', 2),
+    ('brew "git"\nx = "a\x00b"\nsystem "true"\n', 'U+0000', 2),
+    ('brew "git"\nnotes \r=begin\nsystem "true"\nend #\r=end\n', 'U+000D', 2),
+    ('notes \u2028=begin\nsystem "true"\nend #\u2028=end\n', 'U+2028', 1),
+    ('notes \u2029=begin\nsystem "true"\nend #\u2029=end\n', 'U+2029', 1),
+    ('brew "git"\n\n\u2067\u2066=system "true" ;\u2069 \u2066# off\u2069\u2069\n', 'U+2067', 3),
+    ('x = 1 \u202e# off\n', 'U+202E', 1),
+    ('brew "git"\x0b\n', 'U+000B', 1),
+    ('brew "git"\x0c\n', 'U+000C', 1),
+    ('brew "git"\x1b[2K\n', 'U+001B', 1),
+    ('brew "git"\x7f\n', 'U+007F', 1),
+    ('brew "git"\x85\n', 'U+0085', 1),
+    ('brew "git"\n\r', 'U+000D', 2),
+])
+def test_read_refuses_text_that_the_review_does_not_show_as_written(tmp_path, text, code_point, line):
+    with pytest.raises(UnicodeError) as refusal:
+        BrewfileDocument.read(_write(tmp_path, text))
+    assert f'Line {line} of this Brewfile has the character {code_point}.' in str(refusal.value)
+
+
+@pytest.mark.parametrize('text', [
+    'brew "git"\n\tbrew "jq"\n',                       # tab
+    'brew "git"\r\nbrew "jq"\r\n',                     # Windows line ends
+    '\ufeffbrew "git"\n',                               # byte order mark
+    '# \u0623\u062f\u0648\u0627\u062a \u05db\u05dc\u05d9\u05dd\nbrew "git"\n',  # Arabic and Hebrew words
+    '# \U0001f468\u200d\U0001f4bb tools\nbrew "git"\n',  # emoji with a zero-width joiner
+])
+def test_read_keeps_text_that_the_review_shows_as_written(tmp_path, text):
+    assert BrewfileDocument.read(_write(tmp_path, text)).source == text
+
+
 def test_read_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         BrewfileDocument.read(tmp_path / 'absent')
