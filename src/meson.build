@@ -62,6 +62,7 @@ tavern_sources = [
   'page_factory.py',
   'backend.py',
   'backend_lifecycle.py',
+  'backend_transport.py',
   'backend_contracts.py',
   'backend_cache.py',
   'backend_remote.py',
