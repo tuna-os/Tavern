@@ -58,12 +58,36 @@ def test_read_refuses_text_that_the_review_does_not_show_as_written(tmp_path, te
     assert f'Line {line} of this Brewfile has the character {code_point}.' in str(refusal.value)
 
 
+# Each row declares an encoding other than UTF-8; the file is refused.
+@pytest.mark.parametrize('text, line', [
+    ('# encoding: Shift_JIS\ntap "\u3042\\"; system %q(true) #"\n', 1),
+    ('# -*- coding: gbk -*-\nbrew "git"\n', 1),
+    ('#coding=cp932\nbrew "git"\n', 1),
+    ('# ENCODING : SJIS\nbrew "git"\n', 1),
+    ('# Brewfile for the team (coding: sjis)\nbrew "git"\n', 1),
+    ('# -*- coding: "sjis" -*-\nbrew "git"\n', 1),
+    ('# coding: utf-8 coding: sjis\nbrew "git"\n', 1),
+    ('# encoding: UTF-8-MAC\nbrew "git"\n', 1),
+    ('\ufeff# encoding: Shift_JIS\nbrew "git"\n', 1),
+    ('#!/usr/bin/env ruby\n# encoding: Shift_JIS\nbrew "git"\n', 2),
+    ('\ufeff#!/usr/bin/env ruby\n# encoding: Shift_JIS\nbrew "git"\n', 2),
+])
+def test_read_refuses_text_that_declares_another_encoding(tmp_path, text, line):
+    with pytest.raises(UnicodeError) as refusal:
+        BrewfileDocument.read(_write(tmp_path, text))
+    assert f'Line {line} of this Brewfile declares a text encoding that is not UTF-8' in str(refusal.value)
+
+
 @pytest.mark.parametrize('text', [
     'brew "git"\n\tbrew "jq"\n',                       # tab
     'brew "git"\r\nbrew "jq"\r\n',                     # Windows line ends
     '\ufeffbrew "git"\n',                               # byte order mark
     '# \u0623\u062f\u0648\u0627\u062a \u05db\u05dc\u05d9\u05dd\nbrew "git"\n',  # Arabic and Hebrew words
     '# \U0001f468\u200d\U0001f4bb tools\nbrew "git"\n',  # emoji with a zero-width joiner
+    '# encoding: utf-8\nbrew "git"\n',                 # the encoding Tavern shows
+    '#!/usr/bin/env ruby\n# -*- coding: UTF-8 -*-\nbrew "git"\n',
+    '# My Brewfile\n# Coding: editors\nbrew "neovim"\n',  # Ruby reads no declaration on this line
+    'brew "git" # see the encoding notes\n',
 ])
 def test_read_keeps_text_that_the_review_shows_as_written(tmp_path, text):
     assert BrewfileDocument.read(_write(tmp_path, text)).source == text
