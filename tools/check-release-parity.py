@@ -4,8 +4,9 @@
 
 Release-parity gate for #104 and #227. A tag is only a stable release when the
 same promotion produced an artifact on every channel: the GitHub Release itself
-(with its AppImage, Flatpak bundle, and macOS assets), the Flatpak OCI image on
-ghcr.io, and the Homebrew cask in tuna-os/homebrew-tap.
+(with its AppImage, Flatpak bundle, and macOS assets) and the Homebrew cask in
+tuna-os/homebrew-tap. The Flatpak OCI image on ghcr.io is not a release channel
+since #431 stopped publishing versioned tags to it.
 
 This tool reports which channels are missing for a tag and exits non-zero so
 the release workflow can fail the gate. The channel decision is pure and unit
@@ -38,13 +39,11 @@ REQUIRED_CHANNELS = (
     "flatpak",
     "macos",
     "homebrew_cask",
-    "flatpak_oci",
 )
 
 REPO = "tuna-os/Tavern"
 TAP_REPO = "tuna-os/homebrew-tap"
 TAP_CASK = "Casks/tavern.rb"
-FLATPAK_PACKAGE = "tavern"
 
 # Asset names the GitHub Release must carry.
 RELEASE_ASSETS = ("Tavern-Linux.AppImage", "Tavern-Linux.flatpak", "Tavern-macOS.zip")
@@ -126,50 +125,12 @@ def cask_version(repo=TAP_REPO, path=TAP_CASK):
     return match.group(1) if match else None
 
 
-def flatpak_oci_tags(org=REPO.split("/")[0], package=FLATPAK_PACKAGE):
-    """Return the tags published to ghcr.io/<org>/<package>, or None if unreadable.
-
-    A 200 with no matching tag means the artifact is absent; a non-2xx response
-    (scope, registry down) is inconclusive and returns None.
-    """
-    result = _run(
-        [
-            "gh",
-            "api",
-            f"orgs/{org}/packages/container/{package}/versions?per_page=100",
-            "--jq",
-            ".[].metadata.container.tags[]",
-        ],
-        check=False,
-    )
-    if result.returncode != 0:
-        return None
-    tags = []
-    for line in result.stdout.splitlines():
-        line = line.strip().strip('"')
-        if line:
-            tags.append(line)
-    return tags
-
-
-def _oci_has_release(oci_tags, tag, version):
-    """True if an OCI tag carries this release.
-
-    The shared publisher pushes per-arch tags (``v0.1.64-x86_64``), so accept
-    the bare tag/version or either with an ``-<arch>`` suffix.
-    """
-    names = (tag, version)
-    return any(t in names or any(t.startswith(f"{n}-") for n in names) for t in oci_tags)
-
-
 def collect(tag, version):
     """Gather live channel state for a tag. Pure keys, network-backed values."""
     asset_names = release_asset_names(tag)
     cask = cask_version()
-    oci_tags = flatpak_oci_tags()
 
     cask_status = cask == version if cask is not None else UNKNOWN
-    oci_status = _oci_has_release(oci_tags, tag, version) if oci_tags is not None else UNKNOWN
 
     return {
         "github_release": release_exists(tag),
@@ -177,7 +138,6 @@ def collect(tag, version):
         "flatpak": "Tavern-Linux.flatpak" in asset_names,
         "macos": "Tavern-macOS.zip" in asset_names,
         "homebrew_cask": cask_status,
-        "flatpak_oci": oci_status,
     }
 
 

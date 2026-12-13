@@ -52,14 +52,13 @@ The `Verify release parity` job runs after the Release workflow publishes the
 release. A tag is a stable release only when each channel has it:
 
 - the GitHub Release, with the AppImage, Flatpak bundle, and macOS assets
-- the Flatpak OCI image on ghcr.io
 - the Homebrew cask in tuna-os/homebrew-tap
 
-The job examines the GitHub Release and its assets at once. Other workflows
-publish the cask and the OCI image later. Thus the job runs
+The job examines the GitHub Release and its assets at once. Another workflow
+publishes the cask later. Thus the job runs
 `tools/check-release-parity.py` again and again for a maximum of 20 minutes.
 If a channel does not have the tag after that time, the job fails. If the job
-cannot read a channel (token scope, registry down), it shows a warning and
+cannot read a channel (token scope, network down), it shows a warning and
 does not fail.
 
 Run the gate locally against any tag:
