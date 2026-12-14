@@ -42,7 +42,7 @@ Thus `latest` can be newer than `prod`, and `latest` and `latest-x86_64` can
 be different images. The subject label of that image names a `tuna-os/docs`
 commit, not a Tavern commit.
 
-Record channel versions and install results in #104 before you claim parity.
+Read the result of the `Verify release parity` job before you claim parity.
 Tags without a GitHub Release are historical source markers, not published
 releases. Do not delete or repoint them.
 
