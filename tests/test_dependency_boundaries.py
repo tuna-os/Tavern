@@ -206,3 +206,19 @@ def test_launcher_check_reports_each_way_to_reach_a_launcher():
 
     harmless = "subprocess.run(['brew', 'doctor'])\nlabel = 'Open the link'\n"
     assert not list(_launcher_uses(ast.parse(harmless)))
+
+
+def test_only_backend_transport_imports_urlopen_from_urllib():
+    """#418: backend-reachable modules fetch via backend_transport, so
+    backend_transport.py is the only module importing urlopen directly."""
+    source_dir = Path(__file__).parents[1] / 'src'
+    violations = []
+    for path in sorted(source_dir.glob('*.py')):
+        if path.name == 'backend_transport.py':
+            continue
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == 'urllib.request':
+                if any(alias.name == 'urlopen' for alias in node.names):
+                    violations.append(f'{path.name}:{node.lineno}')
+    assert not violations, 'urlopen imported outside backend_transport: ' + ', '.join(violations)
