@@ -83,12 +83,14 @@ build.
 
 ## Publishing paths
 
-`publish-flatpak.yml` calls the shared `tuna-os/.github` publisher.
-There are no local index writers. Change the shared implementation for index
-fixes. `prod` must remain an ancestor of `main` so promotion can fast-forward.
+`publish-flatpak.yml` calls the shared `tuna-os/.github` publisher with
+`publish: false` (#431). It builds the Flatpak from `prod` only as a check.
+It pushes no image and updates no index: TunaOS no longer uses the old `tuna-os` remote,
+and Tavern ships on FlatPark. There are no local index writers.
+`prod` must remain an ancestor of `main` so promotion can fast-forward.
 Preserve production-only commits by a merge into `main`; never force-push prod.
 
-A second job publishes the same package. The daily `Build Flatpaks` workflow
+One job outside this repository still publishes the package. The daily `Build Flatpaks` workflow
 in `tuna-os/docs` (`.github/workflows/build-flatpaks.yml`, 06:00 UTC) checks
 out Tavern `main`, builds it, and pushes `ghcr.io/tuna-os/tavern:latest`.
 Its `Deploy Flatpak Index` job then updates the index of the old `tuna-os`
