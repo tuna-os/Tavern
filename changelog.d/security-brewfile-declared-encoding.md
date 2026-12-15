@@ -1,0 +1,1 @@
+Harden Brewfile input handling.

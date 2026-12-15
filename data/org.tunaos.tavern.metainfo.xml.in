@@ -49,6 +49,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.1.70" date="2026-12-14">
+      <description>
+        <p>Harden Brewfile review so the text shown is the text Homebrew runs.</p>
+      </description>
+    </release>
     <release version="0.1.69" date="2026-12-12">
       <description>
         <p>Harden Brewfile review and package lookups, web content and link handling, and fix AppImage launch, cache clearing and styling issues.</p>

@@ -13,9 +13,13 @@ _ENTRY = re.compile(r'^\s*(cargo|uv|npm|vscode(?:_insiders)?|go|mas|krew|winget)
 _NOT_SHOWN_AS_WRITTEN = re.compile(
     '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]|\r(?!\n)')
 
+# Ruby reads a "coding" declaration in a comment on the first line, or on the
+# second line after a "#!" line, and then reads the bytes in that encoding.
+_DECLARED_ENCODING = re.compile(r'coding\s*[:=]\s*([-\w.]*)', re.IGNORECASE)
+
 
 class UnreviewableBrewfile(UnicodeError):
-    """The text has a character that the review dialog cannot display faithfully.
+    """The review dialog cannot display the text as Homebrew reads it.
 
     A subclass of ``UnicodeError`` so the Brewfile page reports it like other
     decode errors.
@@ -29,6 +33,15 @@ def _check_reviewable(source):
         raise UnreviewableBrewfile(
             f'Line {line} of this Brewfile has the character U+{ord(found.group()):04X}. '
             'Tavern cannot show it as Homebrew reads it, so the file is not opened for review.')
+    lines = source.split('\n', 2)
+    with_declaration = lines[:2] if lines[0].lstrip('\ufeff').startswith('#!') else lines[:1]
+    for number, text in enumerate(with_declaration, 1):
+        for declared in _DECLARED_ENCODING.finditer(text):
+            if declared.group(1).lower() != 'utf-8':
+                raise UnreviewableBrewfile(
+                    f'Line {number} of this Brewfile declares a text encoding that is not UTF-8 '
+                    f'({declared.group()}). Tavern cannot show it as Homebrew reads it, '
+                    'so the file is not opened for review.')
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 # Tavern Roadmap
 
-**Last updated**: 2026-10-17
+**Last updated**: 2026-12-14
 
 Part of the [TunaOS](https://tunaos.org) ecosystem.
 
@@ -25,14 +25,18 @@ Part of the [TunaOS](https://tunaos.org) ecosystem.
 - ✅ Missing Homebrew detection, interactive terminal install offer, and live detection retry (#281)
 - ✅ Released version `v0.1.65` with system-first PATH ordering and missing-brew onboard dialog
 - ✅ Brew Doctor two-column layout and queued fixes for single `brew` commands (#241, #319)
+- ✅ Focused backend state tests (#153) and one owner for catalog and package state, `CatalogStore` (#172)
+- ✅ GitHub Releases no longer stall behind tags; the Release workflow checks each channel after it publishes (#104)
 
 ## Release health
 
-Tavern's distribution channels are active and aligning under a unified release contract.
-Repository tags reached `v0.1.65` in October 2026 with release preparation and tag tagging.
+Tavern's distribution channels use one release contract.
+The latest GitHub Release is on the
+[releases page](https://github.com/tuna-os/Tavern/releases).
 
-Before calling a new version stable across all channels, complete the release-parity gate tracked
-in [#104](https://github.com/tuna-os/Tavern/issues/104):
+A new version is stable across all channels only when it passes the
+release-parity gate. The `Verify release parity` job checks each tag
+([Releasing Tavern](docs/RELEASING.md#release-parity-gate)). The gate means:
 
 - choose one intentional promotion event and source commit as the canonical
   version;
@@ -47,10 +51,9 @@ new tags alone are not evidence of a stable release.
 
 ## Planned
 
-- **Release parity** — finish the artifact and install checks in #104.
-- **Brew Doctor** — report export (save the raw output to a file) per the [implementation proposal](docs/BREW_DOCTOR_PROPOSAL.md).
-- **Backend contracts** — add focused state tests (#153), then separate state
-  ownership (#172). Tap parsing and Brewfile execution now have separate boundaries.
+- **Release parity** — make the `Verify release parity` job pass for each release.
+  #436 tracks the removal of the retired Flatpak OCI channel from the gate.
+- **Brew Doctor** — report export (save the raw output to a file) per the [implementation proposal](docs/BREW_DOCTOR_PROPOSAL.md) (#442).
 - **Performance** — measure the proposals in #171 before changing search,
   list widgets, or cache policy. Keep feature and performance work incremental.
 - **Cask lifecycle steps** — assess Homebrew 7 declarative steps in the org tap before Ruby flight hooks expire in December 2027.
