@@ -104,8 +104,17 @@ def test_flatpark_commit_follows_the_ref_to_the_commit_object(monkeypatch):
 def test_flatpark_commit_asks_for_no_object_when_the_ref_is_not_a_checksum(monkeypatch, head):
     ref_url = f"{check.FLATPARK_REPO}/refs/heads/{check.FLATPARK_REF}"
     asked = _patch_fetch(monkeypatch, {ref_url: head})
-    assert check.flatpark_commit() is None
+    # FlatPark answered, and the answer is not a package: that is not "unreadable".
+    assert check.flatpark_commit() == check.NO_PACKAGE
     assert asked == [ref_url]
+
+
+def test_flatpark_commit_is_no_package_when_the_commit_object_is_not_there(monkeypatch):
+    checksum = "7d" + "0" * 62
+    ref_url = f"{check.FLATPARK_REPO}/refs/heads/{check.FLATPARK_REF}"
+    commit_url = f"{check.FLATPARK_REPO}/objects/7d/{'0' * 62}.commit"
+    _patch_fetch(monkeypatch, {ref_url: checksum.encode(), commit_url: check.NO_PACKAGE})
+    assert check.flatpark_commit() == check.NO_PACKAGE
 
 
 def test_flatpark_commit_is_none_when_the_ref_is_unreadable(monkeypatch):
@@ -151,6 +160,15 @@ def test_main_fails_when_the_package_names_no_release(monkeypatch, capsys):
     assert "names no Tavern release asset" in capsys.readouterr().err
 
 
+def test_main_fails_when_flatpark_answers_that_the_package_is_not_there(monkeypatch, capsys):
+    # A renamed or removed package stays that way. A warning here would pass on every later run.
+    _patch_live(monkeypatch, ("0.1.70", 1.0), check.NO_PACKAGE)
+    assert check.main([]) == 1
+    captured = capsys.readouterr()
+    assert f"The FlatPark package {check.FLATPARK_REF} is not there" in captured.err
+    assert "update FLATPARK_REF" in captured.err
+
+
 def test_main_warns_but_passes_when_flatpark_is_unreadable(monkeypatch, capsys):
     _patch_live(monkeypatch, ("0.1.70", 30.0), None)
     assert check.main([]) == 0
@@ -165,9 +183,46 @@ def test_main_warns_but_passes_when_the_release_is_unreadable(monkeypatch, capsy
 
 
 class _Result:
-    def __init__(self, returncode, stdout):
+    def __init__(self, returncode, stdout, stderr=b""):
         self.returncode = returncode
         self.stdout = stdout
+        self.stderr = stderr
+
+
+def test_fetch_returns_the_body_and_asks_curl_for_the_http_status(monkeypatch):
+    ran = []
+
+    def run(argv):
+        ran.append(argv)
+        return _Result(0, b"body", b"200")
+
+    monkeypatch.setattr(check, "_run", run)
+    assert check._fetch("https://dl.flatpark.org/x") == b"body"
+    assert ran[0][0] == "curl"
+    assert "--fail" in ran[0]
+    assert ran[0][-3:] == ["--write-out", "%{stderr}%{http_code}", "https://dl.flatpark.org/x"]
+
+
+def test_fetch_tells_not_there_from_could_not_ask(monkeypatch):
+    monkeypatch.setattr(check, "_run", lambda argv: _Result(22, b"", b"404"))
+    assert check._fetch("https://dl.flatpark.org/x") == check.NO_PACKAGE
+
+
+@pytest.mark.parametrize(
+    "returncode,status",
+    [
+        (22, b"500"),  # server error
+        (22, b"503"),
+        (22, b"403"),
+        (22, b""),
+        (6, b"000"),  # could not resolve the host
+        (28, b"000"),  # timed out
+        (1, b"404"),  # not curl's HTTP error exit code
+    ],
+)
+def test_fetch_is_none_when_flatpark_could_not_be_asked(monkeypatch, returncode, status):
+    monkeypatch.setattr(check, "_run", lambda argv: _Result(returncode, b"", status))
+    assert check._fetch("https://dl.flatpark.org/x") is None
 
 
 def test_newest_release_reads_version_and_age(monkeypatch):

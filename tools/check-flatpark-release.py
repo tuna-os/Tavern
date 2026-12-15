@@ -20,10 +20,16 @@ The result is one of four states:
 - ``waiting`` -- FlatPark serves an older release, and the newest release is
   younger than the grace period. FlatPark needs some hours; this passes.
 - ``behind``  -- FlatPark serves an older release after the grace period, or
-  its package names no Tavern release at all. This fails.
-- ``unknown`` -- FlatPark or the GitHub Release could not be read (network,
+  its package names no Tavern release at all, or FlatPark answers that the
+  package is not there. This fails.
+- ``unknown`` -- FlatPark or the GitHub Release could not be asked (network,
   scope). This is a warning and does not fail, so a transient read failure
   is not reported as a late package.
+
+"Not there" is an answer and not a read failure: FlatPark says 404 for the
+package, or its ref is not a commit id. That state does not go away by
+itself. If it were a warning, a renamed package would turn this check off
+and every later run would still pass.
 """
 
 import argparse
@@ -54,6 +60,10 @@ UNKNOWN = "unknown"
 
 # What the package commit names when it is readable but has no release URL.
 NO_RELEASE = ""
+
+# The package commit when FlatPark answers that the package is not there. It
+# names no release, so the check fails as it does for NO_RELEASE.
+NO_PACKAGE = b""
 
 
 def version_key(version):
@@ -95,20 +105,35 @@ def _run(argv):
     return subprocess.run(argv, capture_output=True, check=False)
 
 
+# curl exits with this code when --fail meets an HTTP status of 400 or more.
+CURL_HTTP_ERROR = 22
+
+
 def _fetch(url):
-    result = _run(["curl", "--fail", "--location", "--silent", "--max-time", "60", url])
-    return result.stdout if result.returncode == 0 else None
+    """Return the body of ``url``, ``NO_PACKAGE`` for a 404, or None if it could not be asked."""
+    result = _run(
+        ["curl", "--fail", "--location", "--silent", "--max-time", "60", "--write-out", "%{stderr}%{http_code}", url]
+    )
+    if result.returncode == 0:
+        return result.stdout
+    if result.returncode == CURL_HTTP_ERROR and result.stderr.strip() == b"404":
+        return NO_PACKAGE
+    return None
 
 
 def flatpark_commit(repo_url=FLATPARK_REPO, ref=FLATPARK_REF):
-    """Return the raw commit object of the FlatPark package, or None if unreadable."""
+    """Return the raw commit object of the FlatPark package.
+
+    The result is None when FlatPark could not be asked, and ``NO_PACKAGE``
+    when it answers that the ref or its commit is not there.
+    """
     head = _fetch(f"{repo_url}/refs/heads/{ref}")
     if head is None:
         return None
     checksum = head.decode("ascii", errors="replace").strip()
     # The checksum goes into the next URL. Accept only what a commit id is.
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):
-        return None
+        return NO_PACKAGE
     return _fetch(f"{repo_url}/objects/{checksum[:2]}/{checksum[2:]}.commit")
 
 
@@ -162,8 +187,8 @@ def main(argv=None):
         return 0
     if served == NO_RELEASE:
         print(
-            f"The FlatPark package {FLATPARK_REF} names no Tavern release asset. "
-            "Its packaging changed; update RELEASE_ASSET in this tool.",
+            f"The FlatPark package {FLATPARK_REF} is not there, or it names no Tavern release asset. "
+            "Its packaging changed; update FLATPARK_REF or RELEASE_ASSET in this tool.",
             file=sys.stderr,
         )
         return 1
