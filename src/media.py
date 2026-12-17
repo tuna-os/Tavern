@@ -23,6 +23,13 @@ _log = get_logger('media')
 # OOM / decompression-bomb on the caller's machine.
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MiB — plenty for any real icon/screenshot
 
+# The byte cap does not bound what a decode costs: a PNG of a few kilobytes
+# can state any width and height, and GdkPixbuf allocates every pixel before
+# Tavern scales the image down. Refuse an image that states more pixels than
+# this before its pixels are decoded. 16 megapixels is above a 5K screenshot
+# (5120 x 2880) and is at most 64 MiB decoded.
+MAX_IMAGE_PIXELS = 16 * 1024 * 1024
+
 # Package names flow into cache filenames. They can come from a malicious
 # tap's formula/cask .rb (``cask "../../../../foo"``) or a crafted Brewfile,
 # so restrict to a safe charset instead of interpolating verbatim.
@@ -156,6 +163,46 @@ def _read_capped(resp):
     return bytes(data)
 
 
+def _decode_capped(data):
+    """Decode image bytes into a pixbuf; refuse more than MAX_IMAGE_PIXELS.
+
+    The loader reports the size the image states before it decodes the
+    pixels. Setting the size to 0 x 0 at that point makes the loader stop
+    with an error. The check after the load does not depend on that: an
+    image over the cap is refused even if a loader decodes it anyway.
+    """
+    too_large = []
+
+    def on_size_prepared(loader, width, height):
+        if width * height > MAX_IMAGE_PIXELS:
+            too_large.append((width, height))
+            loader.set_size(0, 0)
+
+    loader = GdkPixbuf.PixbufLoader()
+    loader.connect('size-prepared', on_size_prepared)
+    try:
+        loader.write(data)
+        loader.close()
+    except GLib.Error:
+        if not too_large:
+            raise
+    if too_large:
+        raise MemoryError('image exceeds pixel cap')
+    return loader.get_pixbuf()
+
+
+def _load_cached_scaled(path, width, height):
+    """Load a cached image at a bounded size; refuse more than MAX_IMAGE_PIXELS.
+
+    A cache file can be older than the pixel cap, so it gets the same check.
+    get_file_info() reads the stated size and decodes no pixels.
+    """
+    fmt, stated_width, stated_height = GdkPixbuf.Pixbuf.get_file_info(path)
+    if fmt is not None and stated_width * stated_height > MAX_IMAGE_PIXELS:
+        raise MemoryError('cached image exceeds pixel cap')
+    return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, True)
+
+
 # Media fetches go through this redirect-aware opener (see
 # url_security.build_safe_opener): it re-validates every 3xx target, so a
 # public HTTPS site cannot hand the client off to http://127.0.0.1 or an
@@ -198,10 +245,7 @@ class MediaMixin:
             req = Request(url, headers={'User-Agent': 'Tavern/0.1'})
             with urlopen(req, timeout=8) as resp:
                 data = _read_capped(resp)
-            loader = GdkPixbuf.PixbufLoader()
-            loader.write(data)
-            loader.close()
-            pb = loader.get_pixbuf()
+            pb = _decode_capped(data)
             if pb:
                 return pb.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
         except Exception as e:
@@ -240,7 +284,7 @@ class MediaMixin:
 
         if os.path.exists(icon_path):
             try:
-                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_path, 64, 64, True)
+                pixbuf = _load_cached_scaled(icon_path, 64, 64)
                 _log.debug('Loaded cached icon for %s: %dx%d', package.name, pixbuf.get_width(), pixbuf.get_height())
                 return pixbuf
             except Exception as e:
@@ -315,10 +359,7 @@ class MediaMixin:
                         else:
                             continue  # Unusable ICO — skip to next source
 
-                    loader = GdkPixbuf.PixbufLoader()
-                    loader.write(data)
-                    loader.close()
-                    pixbuf = loader.get_pixbuf()
+                    pixbuf = _decode_capped(data)
                     if pixbuf:
                         pixbuf = pixbuf.scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR)
                         cache_manager_for(self).atomic_write_bytes(icon_path, data)
@@ -451,7 +492,7 @@ class MediaMixin:
 
         if os.path.exists(screenshot_path):
             try:
-                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(screenshot_path, 800, 600, True)
+                pixbuf = _load_cached_scaled(screenshot_path, 800, 600)
                 GLib.idle_add(callback, package, pixbuf)
                 return
             except Exception:
@@ -474,12 +515,9 @@ class MediaMixin:
                 with urlopen(req, timeout=10) as resp:
                     data = _read_capped(resp)
                     if len(data) > 100:
-                        cache_manager_for(self).atomic_write_bytes(screenshot_path, data)
-                        loader = GdkPixbuf.PixbufLoader()
-                        loader.write(data)
-                        loader.close()
-                        pixbuf = loader.get_pixbuf()
+                        pixbuf = _decode_capped(data)
                         if pixbuf:
+                            cache_manager_for(self).atomic_write_bytes(screenshot_path, data)
                             pixbuf = pixbuf.scale_simple(800, 600, GdkPixbuf.InterpType.BILINEAR)
                             GLib.idle_add(callback, package, pixbuf)
                             return

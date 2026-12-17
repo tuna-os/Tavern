@@ -1,0 +1,1 @@
+Refuse an image that states more than 16 megapixels before Tavern decodes it. A small image file from the home page or the README of a package could make Tavern use gigabytes of memory. A screenshot is now put in the cache only after it decodes.

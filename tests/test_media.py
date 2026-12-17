@@ -9,7 +9,9 @@
 
 import json
 import os
+import struct
 import threading
+import zlib
 from types import SimpleNamespace
 import socket
 from urllib.request import Request
@@ -19,7 +21,7 @@ import tavern.url_security as us
 import tavern.media as media_mod
 from tavern.media import MediaMixin
 from tavern.package import Package
-from gi.repository import GObject, GdkPixbuf
+from gi.repository import GLib, GObject, GdkPixbuf
 
 
 class _FakeResp:
@@ -140,6 +142,9 @@ def stub_pixbuf_loader(monkeypatch):
     real = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 4)
 
     class _FakeLoader:
+        def connect(self, signal, handler):
+            return 1
+
         def write(self, data):
             return True
 
@@ -545,6 +550,117 @@ class TestCacheSlug:
         # No separators survive; any ``..`` artifact is collapsed.
         assert '/' not in slug
         assert '..' not in slug
+
+
+def _png(width, height):
+    """A real 1-bit grey PNG that states this size. A few kilobytes at most."""
+    def chunk(kind, body):
+        return (struct.pack('>I', len(body)) + kind + body
+                + struct.pack('>I', zlib.crc32(kind + body)))
+
+    rows = (b'\x00' + bytes((width + 7) // 8)) * height
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 1, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows, 9))
+            + chunk(b'IEND', b''))
+
+
+class TestPixelCap:
+    """The byte cap does not bound a decode: a small file can state any size.
+
+    These tests use the real loader. AT_CAP states exactly MAX_IMAGE_PIXELS
+    and OVER_CAP states one column more. Each file is under 20 KiB.
+    """
+
+    AT_CAP = (4096, 4096)
+    OVER_CAP = (4097, 4096)
+
+    def _no_network(self, monkeypatch):
+        def refuse(*args, **kwargs):
+            raise OSError('no network')
+
+        monkeypatch.setattr(media_mod, 'urlopen', refuse)
+
+    def test_sizes_sit_on_the_cap(self):
+        assert self.AT_CAP[0] * self.AT_CAP[1] == media_mod.MAX_IMAGE_PIXELS
+        assert self.OVER_CAP[0] * self.OVER_CAP[1] > media_mod.MAX_IMAGE_PIXELS
+        assert len(_png(*self.OVER_CAP)) < 20 * 1024
+
+    def test_image_at_the_cap_decodes(self):
+        pixbuf = media_mod._decode_capped(_png(*self.AT_CAP))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == self.AT_CAP
+
+    def test_image_over_the_cap_is_refused(self):
+        with pytest.raises(MemoryError):
+            media_mod._decode_capped(_png(*self.OVER_CAP))
+
+    def test_damaged_image_still_raises_the_loader_error(self):
+        with pytest.raises(GLib.Error):
+            media_mod._decode_capped(_png(8, 8)[:40])
+
+    def test_icon_over_the_cap_is_not_used_and_not_cached(self, host, monkeypatch):
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(_png(*self.OVER_CAP))),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/app.png')
+        assert host._fetch_icon(pkg) is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+
+    def test_icon_at_the_cap_is_used_and_cached(self, host, monkeypatch):
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(_png(*self.AT_CAP))),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/app.png')
+        pixbuf = host._fetch_icon(pkg)
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (64, 64)
+        assert os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+
+    def test_cached_icon_over_the_cap_is_not_decoded(self, host, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(_png(*self.OVER_CAP))
+        decoded = []
+        real = GdkPixbuf.Pixbuf.new_from_file_at_scale
+
+        def record(path, width, height, keep_aspect):
+            decoded.append(path)
+            return real(path, width, height, keep_aspect)
+
+        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale', staticmethod(record))
+        self._no_network(monkeypatch)
+        assert host._fetch_icon(_pkg(name='app')) is None
+        assert decoded == []
+
+    def test_cached_icon_at_the_cap_is_used(self, host, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(_png(*self.AT_CAP))
+        self._no_network(monkeypatch)
+        pixbuf = host._fetch_icon(_pkg(name='app'))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (64, 64)
+
+    def test_screenshot_over_the_cap_is_not_shown_and_not_cached(self, host, idle, monkeypatch):
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('tavern-metadata', _FakeResp(_png(*self.OVER_CAP))),
+        ]))
+        pkg = _pkg(name='app')
+        host._fetch_screenshot_thread(pkg, lambda p, s: None)
+        _fn, args, _kw = idle[-1]
+        assert args[0] is pkg
+        assert args[1] is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'screenshot_app.jpg'))
+
+    def test_cached_screenshot_over_the_cap_is_not_decoded(self, host, idle, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'screenshot_app.jpg'), 'wb') as f:
+            f.write(_png(*self.OVER_CAP))
+        self._no_network(monkeypatch)
+        pkg = _pkg(name='app')
+        host._fetch_screenshot_thread(pkg, lambda p, s: None)
+        _fn, args, _kw = idle[-1]
+        assert args[1] is None
+
+    def test_avatar_over_the_cap_is_refused(self, host, monkeypatch):
+        monkeypatch.setattr(media_mod, 'urlopen',
+                            lambda req, timeout=None: _FakeResp(_png(*self.OVER_CAP)))
+        assert host.fetch_avatar_pixbuf('owner') is None
 
 
 class TestReadCapped:
