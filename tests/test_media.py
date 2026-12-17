@@ -583,15 +583,34 @@ def _png(width, height):
             + chunk(b'IEND', b''))
 
 
-def _gif(screen, frames, colours=False):
-    """A GIF with this screen size and one 1-pixel LZW stream for each frame."""
+def _gif_pixels(count):
+    """The LZW data of `count` pixels of colour 0, in one data sub-block.
+
+    A clear code (4) comes before each pixel, so each code stays 3 bits wide.
+    The last code (5) is the end of the data.
+    """
+    codes = [4, 0] * count + [5]
+    bits = sum(code << (3 * place) for place, code in enumerate(codes))
+    data = bits.to_bytes((3 * len(codes) + 7) // 8, 'little')
+    assert len(data) <= 255
+    return b'\x02' + bytes([len(data)]) + data + b'\x00'
+
+
+def _gif(screen, frames, colours=False, pixels=False):
+    """A GIF with this screen size and one LZW stream for each frame.
+
+    Each stream has one pixel, which is all that a test of the header needs.
+    A strict decoder refuses such a frame as truncated when the frame states
+    more than one pixel. With `pixels`, each stream has each pixel of its
+    frame, so each decoder can decode the file.
+    """
     table = bytes(6) if colours else b''
     flags = 0x80 if colours else 0
     out = b'GIF89a' + struct.pack('<HHBBB', *screen, flags, 0, 0) + table
     for width, height in frames:
         out += b'\x21\xf9\x04\x00\x00\x00\x00\x00'  # graphic control extension
         out += b'\x2c' + struct.pack('<HHHHB', 0, 0, width, height, flags) + table
-        out += b'\x02\x02\x44\x01\x00'
+        out += _gif_pixels(width * height if pixels else 1)
     return out + b'\x3b'
 
 
@@ -934,7 +953,7 @@ class TestPixelCap:
         assert (pixbuf.get_width(), pixbuf.get_height()) == self.AT_CAP
 
     def test_stated_size_is_the_size_that_is_decoded(self, real_decoder):
-        for data in (_png(31, 17), _gif((3, 2), [(3, 2)], colours=True)):
+        for data in (_png(31, 17), _gif((3, 2), [(3, 2)], colours=True, pixels=True)):
             pixbuf = media_mod._decode_capped(data)
             assert (pixbuf.get_width(), pixbuf.get_height()) == media_mod._stated_sizes(data)[0]
 
