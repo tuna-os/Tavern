@@ -3,6 +3,7 @@
 
 import os
 import re
+import struct
 import threading
 from urllib.request import Request
 
@@ -24,9 +25,9 @@ _log = get_logger('media')
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MiB — plenty for any real icon/screenshot
 
 # The byte cap does not bound what a decode costs: a PNG of a few kilobytes
-# can state any width and height, and GdkPixbuf allocates every pixel before
+# can state any width and height, and a decoder allocates every pixel before
 # Tavern scales the image down. Refuse an image that states more pixels than
-# this before its pixels are decoded. 16 megapixels is above a 5K screenshot
+# this before a decoder gets its bytes. 16 megapixels is above a 5K screenshot
 # (5120 x 2880) and is at most 64 MiB decoded.
 MAX_IMAGE_PIXELS = 16 * 1024 * 1024
 
@@ -163,20 +164,205 @@ def _read_capped(resp):
     return bytes(data)
 
 
+# Tavern reads the size that an image states from the header bytes and does
+# not ask GdkPixbuf for it, because GdkPixbuf cannot always stop a decode. The
+# GNOME runtime of the Flatpak has a GdkPixbuf that decodes through glycin
+# (gdk-pixbuf 2.44, io-glycin-utils.c). There, a loader that gets the size
+# 0 x 0 from its size-prepared signal decodes the full image, and
+# Pixbuf.get_file_info() does a full decode to find the size. Thus only the
+# formats below get to a decoder. Other formats (TIFF, BMP, AVIF and so on)
+# are refused: Tavern cannot read their size, and each of them can state a
+# large size in a small file.
+_PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
+
+# SOF0 to SOF15 hold the frame size. DHT (C4), JPG (C8) and DAC (CC) share
+# the range and are not frame headers.
+_JPEG_SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+
+# In the compressed data of a JPEG scan, FF is followed by 00 or by a restart
+# marker (D0 to D7). FF followed by a different byte starts the next segment.
+# A decoder also uses this rule to go past bytes that are not in a segment.
+_JPEG_NEXT_SEGMENT = re.compile(rb'\xff[^\x00\xd0-\xd7\xff]')
+
+# SVG has no fixed header. These are the ways an SVG document can start,
+# after an optional byte order mark and white space.
+_SVG_START = re.compile(rb'(?:\xef\xbb\xbf)?\s*<(?:\?xml\s|svg[\s/>]|!--|!DOCTYPE\s)')
+
+
+def _png_sizes(data):
+    # The signature, then the IHDR chunk: length, name, width, height.
+    if len(data) < 24 or data[12:16] != b'IHDR':
+        return []
+    return [struct.unpack_from('>II', data, 16)]
+
+
+def _jpeg_sizes(data):
+    # A JPEG is a list of segments. Read every frame header up to the end
+    # of the image, not only the first one.
+    sizes = []
+    pos, end = 2, len(data)
+    while True:
+        # This also goes past the compressed data that follows a start of
+        # scan (DA) segment, and past fill bytes.
+        found = _JPEG_NEXT_SEGMENT.search(data, pos)
+        if found is None or found.start() + 4 > end:
+            break
+        pos = found.start()
+        marker = data[pos + 1]
+        if marker == 0xD9:  # End of image.
+            break
+        if marker in (0x01, 0xD8):  # No length.
+            pos += 2
+            continue
+        length = struct.unpack_from('>H', data, pos + 2)[0]
+        if length < 2:
+            return []
+        if marker in _JPEG_SOF:
+            if length < 7 or pos + 9 > end:
+                return []
+            height, width = struct.unpack_from('>HH', data, pos + 5)
+            sizes.append((width, height))
+        pos += 2 + length
+    return sizes
+
+
+def _gif_sizes(data):
+    # The screen size, then the size of each frame. A frame states its own
+    # size, and that size can be larger than the screen.
+    end = len(data)
+    if end < 13:
+        return []
+    sizes = [struct.unpack_from('<HH', data, 6)]
+
+    def colour_table(flags):
+        return 3 << ((flags & 7) + 1) if flags & 0x80 else 0
+
+    pos = 13 + colour_table(data[10])
+    while pos < end:
+        block = data[pos]
+        if block == 0x3B:  # Trailer.
+            break
+        if block == 0x21:  # Extension: a label, then sub-blocks.
+            pos += 2
+        elif block == 0x2C:  # Frame: a descriptor, then sub-blocks.
+            if pos + 10 > end:
+                break
+            sizes.append(struct.unpack_from('<HH', data, pos + 5))
+            pos += 10 + colour_table(data[pos + 9]) + 1
+        else:
+            return []
+        while pos < end and data[pos]:
+            pos += 1 + data[pos]
+        pos += 1
+    return sizes
+
+
+def _webp_sizes(data):
+    # A WebP is a list of chunks. VP8X states the canvas, ANMF states an
+    # animation frame, and each VP8 or VP8L bitstream states its own size.
+    sizes = []
+    pos, end = 12, len(data)
+
+    def uint24(at):
+        return data[at] | data[at + 1] << 8 | data[at + 2] << 16
+
+    while pos + 8 <= end:
+        name = data[pos:pos + 4]
+        length = struct.unpack_from('<I', data, pos + 4)[0]
+        body = pos + 8
+        pos = body + length + (length & 1)
+        if name == b'VP8X':
+            if body + 10 > end:
+                return []
+            sizes.append((uint24(body + 4) + 1, uint24(body + 7) + 1))
+        elif name == b'ANMF':
+            if body + 16 > end:
+                return []
+            sizes.append((uint24(body + 6) + 1, uint24(body + 9) + 1))
+            pos = body + 16  # The frame's own chunks come next. Read them too.
+        elif name == b'VP8 ':
+            # A key frame: 3 bytes of frame tag, the start code, then the size.
+            if body + 10 > end or data[body] & 1 or data[body + 3:body + 6] != b'\x9d\x01\x2a':
+                return []
+            width, height = struct.unpack_from('<HH', data, body + 6)
+            sizes.append((width & 0x3FFF, height & 0x3FFF))
+        elif name == b'VP8L':
+            if body + 5 > end or data[body] != 0x2F:
+                return []
+            bits = struct.unpack_from('<I', data, body + 1)[0]
+            sizes.append(((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1))
+    return sizes
+
+
+def _stated_sizes(data):
+    """Return each (width, height) that the image header states.
+
+    Return None for a format that Tavern does not read. Return an empty list
+    for a known format with a header that does not state a size.
+    """
+    if data.startswith(_PNG_MAGIC):
+        return _png_sizes(data)
+    if data.startswith(b'\xff\xd8'):
+        return _jpeg_sizes(data)
+    if data.startswith((b'GIF87a', b'GIF89a')):
+        return _gif_sizes(data)
+    if data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+        return _webp_sizes(data)
+    return None
+
+
+def _check_stated_size(data):
+    """Refuse image bytes that must not get to a decoder.
+
+    Raise MemoryError if the header states more than MAX_IMAGE_PIXELS. Raise
+    ValueError if Tavern cannot read a size from the bytes. Return True for
+    an SVG document and False for a raster image. An SVG states its size in
+    text that Tavern does not parse: the caller must bound the size that the
+    decoder draws.
+    """
+    sizes = _stated_sizes(data)
+    if sizes is None:
+        if _SVG_START.match(data, 0, 1024):
+            return True
+        raise ValueError('not an image format with a size that Tavern can read')
+    if not sizes:
+        raise ValueError('image header does not state a size')
+    for width, height in sizes:
+        if width < 1 or height < 1:
+            raise ValueError('image header states an empty size')
+        if width * height > MAX_IMAGE_PIXELS:
+            raise MemoryError('image exceeds pixel cap')
+    return False
+
+
 def _decode_capped(data):
     """Decode image bytes into a pixbuf; refuse more than MAX_IMAGE_PIXELS.
 
-    The loader reports the size the image states before it decodes the
-    pixels. Setting the size to 0 x 0 at that point makes the loader stop
-    with an error. The check after the load does not depend on that: an
-    image over the cap is refused even if a loader decodes it anyway.
+    _check_stated_size() refuses a raster image before a loader exists. The
+    size-prepared signal is the check for an SVG, and a second check for a
+    raster image. Each SVG loader draws at the size it is given, so an SVG
+    over the cap is drawn as one pixel and then refused. For a raster image,
+    0 x 0 makes a classic loader stop with an error. A glycin loader does not
+    stop, but the image is refused after the load.
     """
+    is_svg = _check_stated_size(data)
     too_large = []
+    wrong_format = []
 
     def on_size_prepared(loader, width, height):
-        if width * height > MAX_IMAGE_PIXELS:
-            too_large.append((width, height))
+        fmt = loader.get_format()
+        loads_svg = fmt is not None and fmt.get_name() == 'svg'
+        if loads_svg != is_svg:
+            # The loader does not agree with Tavern about the format. The
+            # size that Tavern read is thus not the size that is decoded.
+            wrong_format.append(fmt.get_name() if fmt is not None else None)
             loader.set_size(0, 0)
+        elif width * height > MAX_IMAGE_PIXELS:
+            too_large.append((width, height))
+            if is_svg:
+                loader.set_size(1, 1)
+            else:
+                loader.set_size(0, 0)
 
     loader = GdkPixbuf.PixbufLoader()
     loader.connect('size-prepared', on_size_prepared)
@@ -184,10 +370,12 @@ def _decode_capped(data):
         loader.write(data)
         loader.close()
     except GLib.Error:
-        if not too_large:
+        if not too_large and not wrong_format:
             raise
     if too_large:
         raise MemoryError('image exceeds pixel cap')
+    if wrong_format:
+        raise ValueError('image decoder does not agree about the format')
     return loader.get_pixbuf()
 
 
@@ -195,11 +383,13 @@ def _load_cached_scaled(path, width, height):
     """Load a cached image at a bounded size; refuse more than MAX_IMAGE_PIXELS.
 
     A cache file can be older than the pixel cap, so it gets the same check.
-    get_file_info() reads the stated size and decodes no pixels.
+    An SVG is drawn at the bounded size, not at the size it states.
     """
-    fmt, stated_width, stated_height = GdkPixbuf.Pixbuf.get_file_info(path)
-    if fmt is not None and stated_width * stated_height > MAX_IMAGE_PIXELS:
-        raise MemoryError('cached image exceeds pixel cap')
+    with open(path, 'rb') as f:
+        data = f.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise MemoryError('cached image exceeds byte cap')
+    _check_stated_size(data)
     return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, True)
 
 
@@ -350,7 +540,8 @@ class MediaMixin:
                         continue
 
                     # ICO files need conversion — GdkPixbuf may not support them
-                    if (url.lower().endswith('.ico')
+                    if (data.startswith(b'\x00\x00\x01\x00')
+                            or url.lower().endswith('.ico')
                             or resp.headers.get('Content-Type', '').startswith('image/x-icon')
                             or resp.headers.get('Content-Type', '').startswith('image/vnd.microsoft.icon')):
                         converted = _ico_to_png(data)

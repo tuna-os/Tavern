@@ -1096,7 +1096,10 @@ class TestBrewBackendExtensions:
         # Mock urlopen
         class MockResponse:
             def __init__(self):
-                self._data = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + b'\x00' * 300
+                # The IHDR states 16 x 16: media.py reads the stated size
+                # before it makes a loader.
+                self._data = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+                              b'\x00\x00\x00\x10\x00\x00\x00\x10' + b'\x00' * 300)
                 self.headers = {'Content-Type': 'image/png'}
             def __enter__(self):
                 return self
