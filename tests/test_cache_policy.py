@@ -227,3 +227,54 @@ def test_clear_is_a_no_op_when_the_root_is_gone(tmp_path):
     shutil.rmtree(root)
     cache.clear()
     assert not root.exists()
+
+
+def test_matching_version_marker_keeps_existing_entries(tmp_path):
+    CacheManager(tmp_path)
+    kept = tmp_path / 'icon.png'
+    kept.write_bytes(b'png')
+    CacheManager(tmp_path)
+    assert kept.read_bytes() == b'png'
+
+
+def test_stale_version_marker_clears_the_cache_and_is_rewritten(tmp_path):
+    (tmp_path / 'CACHE_VERSION').write_text('0\n', encoding='utf-8')
+    stale = tmp_path / 'sub' / 'old.json'
+    stale.parent.mkdir()
+    stale.write_text('{}', encoding='utf-8')
+    CacheManager(tmp_path)
+    assert not stale.exists()
+    assert (tmp_path / 'CACHE_VERSION').read_text(encoding='utf-8') == (
+        f'{CacheManager.SCHEMA_VERSION}\n'
+    )
+
+
+def test_unmarked_cache_is_cleared_on_first_use(tmp_path):
+    legacy = tmp_path / 'legacy.bin'
+    legacy.write_bytes(b'old')
+    CacheManager(tmp_path)
+    assert not legacy.exists()
+    assert (tmp_path / 'CACHE_VERSION').exists()
+
+
+def test_read_json_missing_entry_is_stale_without_creating_it(tmp_path):
+    manager = CacheManager(tmp_path)
+    path = tmp_path / 'absent.json'
+    assert manager.read_json(path, 60) == (None, True)
+    assert not path.exists()
+
+
+def test_read_json_corrupt_entry_that_cannot_be_removed_is_still_a_miss(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    path = tmp_path / 'catalog.json'
+    path.write_text('{broken', encoding='utf-8')
+    real_unlink = Path.unlink
+
+    def refuse(self, *args, **kwargs):
+        if self.name == 'catalog.json':
+            raise PermissionError('cannot remove')
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', refuse)
+    assert manager.read_json(path, 60) == (None, True)
+    assert path.exists()
