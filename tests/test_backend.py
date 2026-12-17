@@ -969,6 +969,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                return 1
             def write(self, data):
                 pass
             def close(self):
@@ -1075,6 +1077,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                return 1
             def write(self, data):
                 pass
             def close(self):
