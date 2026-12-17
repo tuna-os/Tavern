@@ -1,4 +1,3 @@
-<!-- ste-disable-file: dated audit snapshot; preserve CSS class names, file and line references, and measured values -->
 # Tavern styling audit, 2026-12-01
 
 Rubric: GNOME HIG and libadwaita conventions (6/12/18/24 spacing rhythm,

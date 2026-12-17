@@ -106,5 +106,5 @@ def test_flags_tag_missing_from_lockfile(tmp_path, monkeypatch, capsys):
 
 def test_flags_reusable_workflow_tag(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
-    write_workflow(tmp_path, '    uses: tuna-os/.github/.github/workflows/ste-lint.yml@main\n')
+    write_workflow(tmp_path, '    uses: tuna-os/.github/.github/workflows/reusable.yml@main\n')
     assert check_supply_chain.main() == 1
