@@ -25,10 +25,15 @@ _log = get_logger('backend_state')
 class StateMixin:
     """Installed/outdated/pinned package state mixed into BrewBackend."""
 
-    def _get_installed(self):
-        """Get sets of installed formula and cask names."""
-        formulae = set()
-        casks = set()
+    def _get_installed(self, previous=None):
+        """Get sets of installed formula and cask names.
+
+        ``previous`` is the ``(formulae, casks)`` pair already known. When a
+        ``brew list`` call fails, its side keeps the previous set instead of
+        reporting that nothing is installed.
+        """
+        formulae = None
+        casks = None
         try:
             with log_timing('brew list --formula', 'backend'):
                 result = subprocess.run(
@@ -52,6 +57,12 @@ class StateMixin:
                 _log.info('Installed casks: %d', len(casks))
         except Exception as e:
             _log.error('Failed to list installed casks: %s', e)
+
+        previous_formulae, previous_casks = previous or (None, None)
+        if formulae is None:
+            formulae = set(previous_formulae or ())
+        if casks is None:
+            casks = set(previous_casks or ())
 
         if hasattr(self, '_state_db') and self._state_db is not None and (formulae or casks):
             self._state_db.set('installed', {

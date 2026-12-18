@@ -227,7 +227,8 @@ class UiMixin:
         threading.Thread(target=self._refresh_installed_thread, daemon=True).start()
 
     def _refresh_installed_thread(self):
-        installed_f, installed_c = self._get_installed()
+        installed_f, installed_c = self._get_installed(
+            previous=(self._installed_formulae, self._installed_casks))
         self._installed_formulae = installed_f
         self._installed_casks = installed_c
 
