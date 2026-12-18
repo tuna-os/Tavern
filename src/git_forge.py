@@ -9,12 +9,25 @@ Currently supports: GitHub, GitLab (gitlab.com), Codeberg.
 import re
 import json
 from abc import ABC, abstractmethod
-from urllib.request import urlopen, Request
+from urllib.request import Request
 from urllib.error import URLError
 
+from . import backend_transport
 from .logging_util import get_logger
 
 _log = get_logger('git_forge')
+
+# Bound forge release payloads the same way media fetches bound theirs
+# (8 MiB): hosts are fixed per forge, but a misbehaving response must not
+# be read into memory without limit (#418).
+MAX_RELEASE_BYTES = 8 * 1024 * 1024
+
+
+def _read_json(resp):
+    raw = resp.read(MAX_RELEASE_BYTES + 1)
+    if len(raw) > MAX_RELEASE_BYTES:
+        raise ValueError('forge release response exceeds size cap')
+    return json.loads(raw.decode('utf-8'))
 
 
 class GitForge(ABC):
@@ -52,9 +65,9 @@ class GitHubForge(GitForge):
             _log.debug('Fetching GitHub releases: %s', api_url)
             
             req = Request(api_url, headers={'User-Agent': 'Tavern/0.1'})
-            with urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            
+            with backend_transport.urlopen(req, timeout=10) as resp:
+                data = _read_json(resp)
+
             releases = []
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
@@ -104,9 +117,9 @@ class GitLabForge(GitForge):
             _log.debug('Fetching GitLab releases: %s', api_url)
             
             req = Request(api_url, headers={'User-Agent': 'Tavern/0.1'})
-            with urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            
+            with backend_transport.urlopen(req, timeout=10) as resp:
+                data = _read_json(resp)
+
             releases = []
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
@@ -149,22 +162,22 @@ class CodebergForge(GitForge):
             _log.debug('Fetching Codeberg releases: %s', api_url)
             
             req = Request(api_url, headers={'User-Agent': 'Tavern/0.1'})
-            with urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            
+            with backend_transport.urlopen(req, timeout=10) as resp:
+                data = _read_json(resp)
+
             releases = []
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
                 date = release.get('published_at', '')[:10]  # YYYY-MM-DD
                 changelog = release.get('body', '') or release.get('name', 'No description')
-                
+
                 if version:
                     releases.append({
                         'version': version,
                         'date': date,
                         'changelog': changelog,
                     })
-            
+
             _log.info('Fetched %d releases from Codeberg', len(releases))
             return releases
         

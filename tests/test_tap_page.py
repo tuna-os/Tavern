@@ -59,11 +59,12 @@ def test_popular_tap_row_shows_github_text_as_text():
 
 def test_empty_trust_list_shows_sidebar_warning(monkeypatch):
     import tavern.taps as taps_mod
+    from tavern import backend_transport
 
     backend = BrewBackend()
     backend._tap_list = [{'name': 'user/tap', 'path': '/fake/path'}]
     backend._tap_packages = {}
-    monkeypatch.setattr(taps_mod, '_brew_cmd', lambda args: ['brew'] + args)
+    monkeypatch.setattr(backend_transport, '_brew_cmd', lambda args: ['brew'] + args)
     monkeypatch.setattr(taps_mod.subprocess, 'run', lambda cmd, **kwargs:
                         SimpleNamespace(returncode=0, stdout='{"taps": []}')
                         if cmd[1] == 'trust' else SimpleNamespace(returncode=1, stdout=''))

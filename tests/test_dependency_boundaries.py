@@ -5,6 +5,9 @@ from pathlib import Path
 
 
 BACKEND_LEAVES = (
+    'backend_transport.py',
+    'brew_env.py',
+    'url_security.py',
     'backend_cache.py',
     'backend_remote.py',
     'backend_state.py',
@@ -22,7 +25,7 @@ def test_backend_leaves_do_not_import_composition_root():
         tree = ast.parse((source_dir / filename).read_text(encoding='utf-8'))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and (
-                node.module == 'backend'
+                node.module in {'backend', 'tavern.backend'}
                 or (node.level and any(alias.name == 'backend' for alias in node.names))
             ):
                 violations.append(f'{filename}:{node.lineno}')
@@ -34,25 +37,31 @@ def test_backend_leaves_do_not_import_composition_root():
     assert not violations, 'backend leaf imports composition root: ' + ', '.join(violations)
 
 
-def test_backend_leaves_do_not_import_sibling_leaves():
+def test_backend_leaves_only_share_transport():
     source_dir = Path(__file__).parents[1] / 'src'
     leaf_modules = {name[:-3] for name in BACKEND_LEAVES}
+    allowed = {
+        'backend_transport.py': {'brew_env', 'url_security'},
+        **dict.fromkeys(('backend_remote.py', 'backend_state.py', 'media.py', 'taps.py'),
+                        {'backend_transport'}),
+    }
     violations = []
 
     for filename in BACKEND_LEAVES:
         tree = ast.parse((source_dir / filename).read_text(encoding='utf-8'))
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                short = node.module.rsplit('.', 1)[-1]
-                if node.level and short in leaf_modules and short != filename[:-3]:
-                    violations.append(f'{filename}:{node.lineno}')
+            if isinstance(node, ast.ImportFrom) and node.level:
+                imports = (node.module,) if node.module else (alias.name for alias in node.names)
             elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    short = alias.name.rsplit('.', 1)[-1]
-                    if short in leaf_modules:
-                        violations.append(f'{filename}:{node.lineno}')
+                imports = (alias.name for alias in node.names)
+            else:
+                continue
+            for name in imports:
+                short = name.rsplit('.', 1)[-1]
+                if short in leaf_modules and short != filename[:-3] and short not in allowed.get(filename, ()):
+                    violations.append(f'{filename}:{node.lineno} imports {short}')
 
-    assert not violations, 'backend leaf imports sibling leaf: ' + ', '.join(violations)
+    assert not violations, 'unexpected backend leaf imports: ' + ', '.join(violations)
 
 
 # docs/ARCHITECTURE.md: the backend is the only layer that uses the network.
@@ -197,3 +206,92 @@ def test_launcher_check_reports_each_way_to_reach_a_launcher():
 
     harmless = "subprocess.run(['brew', 'doctor'])\nlabel = 'Open the link'\n"
     assert not list(_launcher_uses(ast.parse(harmless)))
+
+
+URLLIB_REQUEST = 'urllib.request'
+
+
+def _dotted_name(node):
+    """Return ``a.b.c`` for a Name/Attribute chain, or None."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(node.id)
+    return '.'.join(reversed(parts))
+
+
+def _urlopen_uses(tree):
+    """Yield the line of each way ``tree`` reaches ``urllib.request.urlopen``.
+
+    Covers ``from urllib.request import urlopen [as x]``,
+    ``import urllib.request [as x]`` followed by ``<module>.urlopen``, and
+    ``from urllib import request [as x]`` followed by ``<x>.urlopen``.
+    """
+    module_names = {URLLIB_REQUEST}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == URLLIB_REQUEST and alias.asname:
+                    module_names.add(alias.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == 'urllib' and not node.level:
+            for alias in node.names:
+                if alias.name == 'request':
+                    module_names.add(alias.asname or alias.name)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == URLLIB_REQUEST and not node.level:
+            if any(alias.name in {'urlopen', '*'} for alias in node.names):
+                yield node.lineno
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == 'urlopen'
+            and _dotted_name(node.value) in module_names
+        ):
+            yield node.lineno
+
+
+def test_only_backend_transport_imports_urlopen_from_urllib():
+    """#418: backend-reachable modules fetch via backend_transport, so
+    backend_transport.py is the only module that reaches urllib's urlopen,
+    whether by ``from urllib.request import urlopen`` or by
+    ``urllib.request.urlopen``."""
+    source_dir = Path(__file__).parents[1] / 'src'
+    violations = []
+    for path in sorted(source_dir.glob('*.py')):
+        if path.name == 'backend_transport.py':
+            continue
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        violations.extend(f'{path.name}:{line}' for line in _urlopen_uses(tree))
+    assert not violations, 'urlopen used outside backend_transport: ' + ', '.join(violations)
+
+
+def test_urlopen_check_reports_each_way_to_reach_urlopen():
+    source = '\n'.join((
+        'from urllib.request import urlopen',
+        'from urllib.request import urlopen as fetch',
+        'from urllib.request import *',
+        'import urllib.request',
+        'urllib.request.urlopen(url)',
+        'import urllib.request as ur',
+        'ur.urlopen(url)',
+        'from urllib import request',
+        'request.urlopen(url)',
+        'from urllib import request as rq',
+        'rq.urlopen(url)',
+        'opener = urllib.request.urlopen',
+    ))
+    lines = set(_urlopen_uses(ast.parse(source)))
+    assert lines == {1, 2, 3, 5, 7, 9, 11, 12}
+
+    harmless = '\n'.join((
+        'from urllib.request import Request, build_opener',
+        'import urllib.request',
+        'req = urllib.request.Request(url)',
+        'from . import backend_transport',
+        'backend_transport.urlopen(req, timeout=10)',
+        'backend_transport.media_urlopen(req, timeout=10)',
+    ))
+    assert not list(_urlopen_uses(ast.parse(harmless)))

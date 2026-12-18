@@ -39,14 +39,14 @@ class TestGitHubForge:
         class MockResponse:
             def __init__(self, data):
                 self.data = json.dumps(data).encode("utf-8")
-            def read(self):
-                return self.data
+            def read(self, size=-1):
+                return self.data[:size] if size and size > 0 else self.data
             def __enter__(self):
                 return self
             def __exit__(self, exc_type, exc_val, exc_tb):
                 pass
 
-        monkeypatch.setattr("tavern.git_forge.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
+        monkeypatch.setattr("tavern.backend_transport.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
 
         forge = GitHubForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -61,7 +61,7 @@ class TestGitHubForge:
         def mock_urlopen_error(*args, **kwargs):
             raise URLError("Connection timed out")
         
-        monkeypatch.setattr("tavern.git_forge.urlopen", mock_urlopen_error)
+        monkeypatch.setattr("tavern.backend_transport.urlopen", mock_urlopen_error)
         
         forge = GitHubForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -71,7 +71,7 @@ class TestGitHubForge:
         def mock_urlopen_bug(*args, **kwargs):
             raise ValueError("Something unexpected")
         
-        monkeypatch.setattr("tavern.git_forge.urlopen", mock_urlopen_bug)
+        monkeypatch.setattr("tavern.backend_transport.urlopen", mock_urlopen_bug)
         
         forge = GitHubForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -96,14 +96,14 @@ class TestGitLabForge:
         class MockResponse:
             def __init__(self, data):
                 self.data = json.dumps(data).encode("utf-8")
-            def read(self):
-                return self.data
+            def read(self, size=-1):
+                return self.data[:size] if size and size > 0 else self.data
             def __enter__(self):
                 return self
             def __exit__(self, exc_type, exc_val, exc_tb):
                 pass
 
-        monkeypatch.setattr("tavern.git_forge.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
+        monkeypatch.setattr("tavern.backend_transport.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
 
         forge = GitLabForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -116,7 +116,7 @@ class TestGitLabForge:
         def mock_urlopen_error(*args, **kwargs):
             raise URLError("Connection timed out")
         
-        monkeypatch.setattr("tavern.git_forge.urlopen", mock_urlopen_error)
+        monkeypatch.setattr("tavern.backend_transport.urlopen", mock_urlopen_error)
         
         forge = GitLabForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -141,14 +141,14 @@ class TestCodebergForge:
         class MockResponse:
             def __init__(self, data):
                 self.data = json.dumps(data).encode("utf-8")
-            def read(self):
-                return self.data
+            def read(self, size=-1):
+                return self.data[:size] if size and size > 0 else self.data
             def __enter__(self):
                 return self
             def __exit__(self, exc_type, exc_val, exc_tb):
                 pass
 
-        monkeypatch.setattr("tavern.git_forge.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
+        monkeypatch.setattr("tavern.backend_transport.urlopen", lambda req, timeout=None: MockResponse(mock_response_data))
 
         forge = CodebergForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -160,7 +160,7 @@ class TestCodebergForge:
         def mock_urlopen_error(*args, **kwargs):
             raise URLError("Codeberg offline")
         
-        monkeypatch.setattr("tavern.git_forge.urlopen", mock_urlopen_error)
+        monkeypatch.setattr("tavern.backend_transport.urlopen", mock_urlopen_error)
         
         forge = CodebergForge()
         releases = forge.get_releases("hanthor", "tavern")
@@ -195,3 +195,65 @@ def test_get_forge_for_url():
     # Invalid types
     assert get_forge_for_url(None) == (None, None, None)
     assert get_forge_for_url(123) == (None, None, None)
+
+
+class _JsonResponse:
+    def __init__(self, data):
+        self._data = data if isinstance(data, bytes) else json.dumps(data).encode('utf-8')
+
+    def read(self, size=-1):
+        return self._data[:size] if size and size > 0 else self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        pass
+
+
+def test_version_history_fetch_uses_backend_transport_urlopen(monkeypatch):
+    """#418: version history must go through backend_transport.urlopen.
+
+    Forge hosts are fixed per forge, so per #418's decision the plain
+    transport seam is used, not the SSRF-pinned media_urlopen.
+    """
+    from types import SimpleNamespace
+
+    from tavern.backend_remote import RemoteMixin
+
+    payload = [{"tag_name": "v1.2.3", "published_at": "2026-05-31T10:00:00Z", "body": "notes"}]
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append((req.full_url, timeout))
+        return _JsonResponse(payload)
+
+    def fail_media_urlopen(req, timeout=None):
+        raise AssertionError('forge fetch must not use media_urlopen')
+
+    monkeypatch.setattr('tavern.backend_transport.urlopen', fake_urlopen)
+    monkeypatch.setattr('tavern.backend_transport.media_urlopen', fail_media_urlopen)
+
+    backend = RemoteMixin.__new__(RemoteMixin)
+    backend._formulae = [SimpleNamespace(name='ripgrep', source_url='https://github.com/BurntSushi/ripgrep')]
+    backend._casks = []
+    backend._load_cached = lambda key, max_age: (None, True)
+    saved = {}
+    backend._save_cache = lambda key, data: saved.update({key: data})
+
+    history = backend.get_version_history('ripgrep', 'formula')
+
+    assert calls == [('https://api.github.com/repos/BurntSushi/ripgrep/releases', 10)]
+    assert history == [{'version': '1.2.3', 'date': '2026-05-31', 'changelog': 'notes'}]
+    assert saved
+
+
+def test_get_releases_rejects_oversize_response(monkeypatch):
+    from tavern.git_forge import MAX_RELEASE_BYTES
+
+    oversize = b'x' * (MAX_RELEASE_BYTES + 1)
+    monkeypatch.setattr(
+        'tavern.backend_transport.urlopen',
+        lambda req, timeout=None: _JsonResponse(oversize),
+    )
+    assert GitHubForge().get_releases('hanthor', 'tavern') == []
