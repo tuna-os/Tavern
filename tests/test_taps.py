@@ -296,6 +296,46 @@ class TestLoadTapPackages:
         assert sorted(t['name'] for t in non_core) == ['user1/foo', 'user2/bar']
         assert f_changed is True and c_changed is True
 
+    def _write(self, path, text='x\n'):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def _names(self, idle, host):
+        tap_packages = self._last_scan(idle, host)[0]
+        return {k: sorted(p.name for p in v) for k, v in tap_packages.items()}
+
+    def test_scan_sharded_formulae_and_casks(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'u' / 'homebrew-shard'
+        self._write(tap / 'Formula' / 't' / 'f1.rb')
+        self._write(tap / 'Casks' / 't' / 'c1.rb')
+        self._write(tap / 'cask' / 'c2.rb')
+        assert self._names(idle, host) == {'u/shard': ['c1', 'c2', 'f1']}
+
+    def test_scan_homebrew_formula_dir(self, host, idle, fake_taps_root, canned_parsers):
+        self._write(fake_taps_root / 'u' / 'homebrew-hf' / 'HomebrewFormula' / 'a' / 'f1.rb')
+        assert self._names(idle, host) == {'u/hf': ['f1']}
+
+    def test_scan_root_level_formulae(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'u' / 'homebrew-root'
+        self._write(tap / 'f1.rb')
+        self._write(tap / 'cmd' / 'brew-x.rb')
+        self._write(tap / 'Casks' / 'c1.rb')
+        assert self._names(idle, host) == {'u/root': ['c1', 'f1']}
+
+    def test_scan_root_ignored_when_formula_dir_exists(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'u' / 'homebrew-both'
+        self._write(tap / 'Formula' / 'f1.rb')
+        self._write(tap / 'rootf.rb')
+        assert self._names(idle, host) == {'u/both': ['f1']}
+
+    def test_scan_skips_hidden(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'u' / 'homebrew-hid'
+        self._write(tap / 'Formula' / 'f1.rb')
+        self._write(tap / 'Formula' / '.git' / 'f2.rb')
+        self._write(tap / 'Formula' / '.f3.rb')
+        self._write(tap / 'Casks' / '.hidden' / 'c1.rb')
+        assert self._names(idle, host) == {'u/hid': ['f1']}
+
     def test_core_taps_skipped(self, host, idle, fake_taps_root, canned_parsers):
         self._make_tap(fake_taps_root, 'homebrew', 'core', formulae=['git'])
         self._make_tap(fake_taps_root, 'homebrew', 'cask', casks=['firefox'])
