@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 from gi.repository import GLib
 
@@ -79,8 +80,34 @@ class CacheMixin:
         else:
             _log.debug('Cache hit: %s  stale=%s', name, stale)
             if state_db is not None and name in ('formulae', 'casks'):
-                state_db.set_blob(f'catalog_{name}', data)
+                # Keep the file's download time: the copy is as old as its source.
+                try:
+                    mtime = os.path.getmtime(path)
+                except OSError:
+                    mtime = None
+                state_db.set_blob(f'catalog_{name}', data, updated_at=mtime)
         return data, stale
+
+    def catalog_age(self, name='formulae'):
+        """Seconds since the catalog was downloaded, or ``None`` if uncached.
+
+        Uses the same store order as ``_load_cached`` (state.db, then the JSON
+        file) and never decompresses the catalog.
+        """
+        state_db = getattr(self, '_state_db', None)
+        if state_db is not None and name in ('formulae', 'casks'):
+            updated_at = state_db.blob_updated_at(f'catalog_{name}')
+            if updated_at is not None:
+                return max(0.0, time.time() - updated_at)
+        try:
+            return max(0.0, time.time() - os.path.getmtime(self._cache_path(name)))
+        except OSError:
+            return None
+
+    def catalog_is_stale(self, max_age=CATALOG_BACKGROUND_REFRESH_AGE, name='formulae'):
+        """True when the catalog is missing or older than ``max_age`` seconds."""
+        age = self.catalog_age(name)
+        return age is None or age > max_age
 
     def _save_cache(self, name, data):
         state_db = getattr(self, '_state_db', None)
@@ -159,8 +186,7 @@ class CacheMixin:
         """Fetch/load and save fresh formulae and casks cache files, and rebuild search cache."""
         with self._refresh_lock:
             # Double check if cache is fresh before doing heavy work
-            double_check_data, double_check_stale = self._load_cached('formulae', max_age=CATALOG_BACKGROUND_REFRESH_AGE)
-            if double_check_data and not double_check_stale:
+            if not self.catalog_is_stale():
                 _log.debug('Cache is already fresh, skipping refresh_cache_files')
                 return
 
