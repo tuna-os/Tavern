@@ -4,6 +4,7 @@
 import json
 import os
 import textwrap
+import time
 
 import pytest
 
@@ -17,7 +18,6 @@ def _iterate_until(done, timeout=10.0):
     Returns as soon as done() holds; callers assert on the outcome, so a
     callback that never arrives still fails the test.
     """
-    import time
     ctx = GLib.MainContext.default()
     deadline = time.monotonic() + timeout
     while not done() and time.monotonic() < deadline:
@@ -711,9 +711,7 @@ class TestBrewBackendExtensions:
         assert any(c[:3] == ['git', '-C', str(tap_path)] and 'pull' in c
                    for c in observed)
         # Reload happens on a background thread; wait briefly for it.
-        start = time.time()
-        while not reload_called and time.time() - start < 1.0:
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(reload_called))
         assert reload_called
 
     def test_update_tap_unknown_tap_reports_failure(self, tmp_path, monkeypatch):
