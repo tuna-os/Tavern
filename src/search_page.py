@@ -29,7 +29,6 @@ class TavernSearchPage(Adw.Bin):
 
     search_entry = Gtk.Template.Child()
     search_spinner = Gtk.Template.Child()
-    clear_button = Gtk.Template.Child()
     search_stack = Gtk.Template.Child()
     results_flow = Gtk.Template.Child()
     no_results_page = Gtk.Template.Child()
@@ -72,7 +71,6 @@ class TavernSearchPage(Adw.Bin):
         self.filter_box.append(self._result_filters)
 
         self.search_entry.connect('changed', self._on_search_changed)
-        self.clear_button.connect('clicked', self._on_clear)
         self.filter_all.connect('toggled', self._on_filter_changed)
         self.filter_formula.connect('toggled', self._on_filter_changed)
         self.filter_cask.connect('toggled', self._on_filter_changed)
@@ -94,13 +92,12 @@ class TavernSearchPage(Adw.Bin):
 
     def _on_search_changed(self, entry):
         text = entry.get_text().strip()
-        self.clear_button.set_visible(bool(text))
-
         if self._search_timeout:
             GLib.source_remove(self._search_timeout)
             self._search_timeout = None
 
         if not text:
+            self.search_spinner.set_visible(False)
             self.search_stack.set_visible_child_name('empty')
             return
 
@@ -233,10 +230,6 @@ class TavernSearchPage(Adw.Bin):
             self._on_tile_clicked(tile)
             return True
         return False
-
-    def _on_clear(self, button):
-        self.search_entry.set_text('')
-        self.search_stack.set_visible_child_name('empty')
 
     def _on_tile_clicked(self, tile):
         pkg = tile.get_package()

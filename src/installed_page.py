@@ -12,6 +12,7 @@ from .backend import BrewBackend
 from .catalog_policy import CatalogFilters, filter_packages, sort_packages
 from .package_tile import TavernPackageTile, clear_flow
 from .logging_util import get_logger
+from .loading_page import add_loading_spinner
 
 _log = get_logger('installed_page')
 _ = gettext.gettext
@@ -41,6 +42,7 @@ class TavernInstalledPage(Adw.Bin):
     update_all_button = Gtk.Template.Child()
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        add_loading_spinner(self.installed_stack.get_child_by_name('loading'))
         self._backend = None
         self._task_manager = None
         self._outdated_data = {}

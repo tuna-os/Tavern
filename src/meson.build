@@ -57,6 +57,7 @@ tavern_sources = [
   'application.py',
   'logging_util.py',
   'window.py',
+  'loading_page.py',
   'deeplink_router.py',
   'tap_choice_dialog.py',
   'page_factory.py',

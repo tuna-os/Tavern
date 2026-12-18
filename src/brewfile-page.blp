@@ -12,22 +12,9 @@ template $TavernBrewfilePage: Adw.Bin {
       StackPage {
         name: "loading";
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
-
-          Label {
-            label: _("Loading Brewfile packages…");
-
-            styles ["dim-label"]
-          }
+        child: Adw.StatusPage {
+          title: _("Loading Brewfile packages…");
+          styles ["compact"]
         };
       }
 

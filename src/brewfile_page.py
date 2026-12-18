@@ -17,6 +17,7 @@ from .brewfile_plan import build_plan
 from .brewfile_document import BrewfileDocument
 from .command_dialog import show_command
 from .external_links import open_flatpak_app_page
+from .loading_page import add_loading_spinner
 
 _ = gettext.gettext
 
@@ -50,6 +51,7 @@ class TavernBrewfilePage(Adw.Bin):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        add_loading_spinner(self.brewfile_stack.get_child_by_name('loading'))
         self.backend = None
         self.task_manager = None
         self.runner = None

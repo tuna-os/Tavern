@@ -48,14 +48,12 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     page.search_entry.set_text('rip')
     page.set_packages([], [])
     
-    # Test clear button
-    page.clear_button.emit('clicked')
-    assert page.search_entry.get_text() == ''
+    # GtkSearchEntry's built-in clear affordance sets the editable text to empty.
+    page.search_entry.set_text('')
     assert page.search_stack.get_visible_child_name() == 'empty'
     
     # Test typing query triggers debounce timeout
     page.search_entry.set_text('rip')
-    assert page.clear_button.get_visible() is True
     assert page._search_timeout is not None
     
     # Cancel previous timeout to prevent execution of standard source
@@ -75,9 +73,16 @@ def test_search_page_workflows(tmp_path, monkeypatch):
         child = child.get_next_sibling()
     assert len(tiles) == 2
     
-    # Test empty query path in _on_search_changed
+    # Clearing during an in-flight search hides its spinner and ignores late results.
+    monkeypatch.setattr(backend, 'search_async', lambda *_args: None)
+    page._do_search('rip')
+    assert page.search_spinner.get_visible()
     page.search_entry.set_text('')
+    page._on_search_results('rip', [pkg_rg])
     assert page.search_stack.get_visible_child_name() == 'empty'
+    assert not page.search_spinner.get_visible()
+    monkeypatch.setattr(backend, 'search_async',
+                        lambda q, t, cb: cb(q, mock_search(q, t)))
     
     # Test search with no results (entry text must match — late results
     # for changed text are deliberately dropped)

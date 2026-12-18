@@ -87,7 +87,7 @@ class TavernDoctorPage(Adw.Bin):
         if self._report is None:
             self.sidebar_box.set_visible(False)
             self.sidebar_separator.set_visible(False)
-            self.detail_placeholder.set_label(_('Running brew doctor…'))
+            self.detail_placeholder.set_title(_('Running brew doctor…'))
 
         def worker():
             try:
@@ -115,7 +115,7 @@ class TavernDoctorPage(Adw.Bin):
             if self._report is None:
                 self.sidebar_box.set_visible(False)
                 self.sidebar_separator.set_visible(False)
-                self.detail_placeholder.set_label(_('Ready to check'))
+                self.detail_placeholder.set_title(_('Ready to check'))
             self.error_label.set_label(error)
             self.error_label.set_visible(True)
             return False
@@ -396,11 +396,13 @@ class TavernDoctorPage(Adw.Bin):
     def _render_detail(self, issue):
         if issue is None:
             if self._report and not self._report.issues:
-                self.detail_placeholder.set_label(_('Your system is ready to brew.\nNo problems found.'))
-            elif self._report and self._report.issues:
-                self.detail_placeholder.set_label(_('Select an issue to see its details'))
+                self.detail_placeholder.set_title(_('Your system is ready to brew'))
+                self.detail_placeholder.set_description(_('No problems found'))
             else:
-                self.detail_placeholder.set_label(_('Ready to check'))
+                self.detail_placeholder.set_title(
+                    _('Select an issue to see its details') if self._report else _('Ready to check')
+                )
+                self.detail_placeholder.set_description('')
             self.detail_placeholder.set_visible(True)
             self.detail_content.set_visible(False)
             self._clear_detail_blocks()

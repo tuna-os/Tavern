@@ -27,16 +27,9 @@ template $TavernInstalledPage: Adw.Bin {
       StackPage {
         name: "loading";
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Gtk.Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
+        child: Adw.StatusPage {
+          title: _("Loading installed packages…");
+          styles ["compact"]
         };
       }
 

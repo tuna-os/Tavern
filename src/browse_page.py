@@ -12,6 +12,7 @@ from .backend import BrewBackend
 from .package_tile import TavernPackageTile, clear_flow
 from .catalog_policy import DEFAULT_CURATION, curation_section, curated_packages
 from .logging_util import get_logger
+from .loading_page import add_loading_spinner
 
 _log = get_logger('browse_page')
 
@@ -48,6 +49,7 @@ class TavernBrowsePage(Adw.Bin):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        add_loading_spinner(self.browse_stack.get_child_by_name('loading'))
         self._backend = None
         self._curation = DEFAULT_CURATION
         self._formulae = []
