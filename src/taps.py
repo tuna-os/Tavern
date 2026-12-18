@@ -52,6 +52,38 @@ def _read_trusted_taps(timeout):
     return None
 
 
+def _tap_formula_dir(tap_path):
+    """Homebrew's formula_dir: the first of Formula/, HomebrewFormula/ and the
+    tap root that exists. Returns (dir, recursive); the root is read flat."""
+    for name in ('Formula', 'HomebrewFormula'):
+        d = os.path.join(tap_path, name)
+        if os.path.isdir(d):
+            return d, True
+    return tap_path, False
+
+
+def _tap_rb_files(directory, recursive):
+    """Sorted paths of the .rb files in directory (recursively if asked),
+    skipping hidden files and directories."""
+    out = []
+    if not os.path.isdir(directory):
+        return out
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return out
+    for name in names:
+        if name.startswith('.'):
+            continue
+        path = os.path.join(directory, name)
+        if os.path.isdir(path):
+            if recursive:
+                out.extend(_tap_rb_files(path, True))
+        elif name.endswith('.rb'):
+            out.append(path)
+    return out
+
+
 class TapsMixin:
     """Tap-related behavior mixed into BrewBackend."""
 
@@ -136,45 +168,39 @@ class TapsMixin:
             tap_pkgs = []
 
             # ── Formulae ─────────────────────────────────────────────────────
-            formula_dir = os.path.join(tap_path, 'Formula')
-            if os.path.isdir(formula_dir):
-                for fname in os.listdir(formula_dir):
-                    if not fname.endswith('.rb'):
-                        continue
-                    pkg_name = fname[:-3]  # strip .rb
-                    if pkg_name in existing_formula_names:
-                        continue
-                    data = self._minimal_formula_data_from_rb(
-                        os.path.join(formula_dir, fname), tap_name, pkg_name
-                    )
-                    if data:
-                        data.setdefault('tap', tap_name)
-                        pkg = Package(data, 'formula', self._installed_formulae)
-                        new_formulae.append(pkg)
-                        existing_formula_names.add(pkg_name)
-                        tap_pkgs.append(pkg)
+            formula_dir, recursive = _tap_formula_dir(tap_path)
+            for rb_path in _tap_rb_files(formula_dir, recursive):
+                pkg_name = os.path.basename(rb_path)[:-3]  # strip .rb
+                if pkg_name in existing_formula_names:
+                    continue
+                data = self._minimal_formula_data_from_rb(
+                    rb_path, tap_name, pkg_name
+                )
+                if data:
+                    data.setdefault('tap', tap_name)
+                    pkg = Package(data, 'formula', self._installed_formulae)
+                    new_formulae.append(pkg)
+                    existing_formula_names.add(pkg_name)
+                    tap_pkgs.append(pkg)
 
             # ── Casks ─────────────────────────────────────────────────────────
             for cask_dir_name in ('Casks', 'cask'):
                 cask_dir = os.path.join(tap_path, cask_dir_name)
-                if os.path.isdir(cask_dir):
-                    for fname in os.listdir(cask_dir):
-                        if not fname.endswith('.rb'):
+                for rb_path in _tap_rb_files(cask_dir, True):
+                    pkg_name = os.path.basename(rb_path)[:-3]
+                    if pkg_name in existing_cask_names:
+                        continue
+                    data = self._minimal_cask_data_from_rb(
+                        rb_path, tap_name, pkg_name
+                    )
+                    if data:
+                        if is_linux and 'macos' in data.get('depends_on', {}):
                             continue
-                        pkg_name = fname[:-3]
-                        if pkg_name in existing_cask_names:
-                            continue
-                        data = self._minimal_cask_data_from_rb(
-                            os.path.join(cask_dir, fname), tap_name, pkg_name
-                        )
-                        if data:
-                            if is_linux and 'macos' in data.get('depends_on', {}):
-                                continue
-                            data.setdefault('tap', tap_name)
-                            pkg = Package(data, 'cask', self._installed_casks)
-                            new_casks.append(pkg)
-                            existing_cask_names.add(pkg_name)
-                            tap_pkgs.append(pkg)
+                        data.setdefault('tap', tap_name)
+                        pkg = Package(data, 'cask', self._installed_casks)
+                        new_casks.append(pkg)
+                        existing_cask_names.add(pkg_name)
+                        tap_pkgs.append(pkg)
 
             if tap_pkgs:
                 tap_packages[tap_name] = tap_pkgs
