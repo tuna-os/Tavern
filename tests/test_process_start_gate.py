@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from tavern import brew_commands as bc
-from tavern import brew_env, external_links
+from tavern import brew_env, brew_links, external_links
 
 SRC = Path(__file__).parents[1] / 'src'
 
@@ -258,7 +258,7 @@ def _terminal_argv():
 
 def _brew_link_uri():
     for value in HOSTILE:
-        assert external_links.brew_link_uri(value).startswith('brew://')
+        assert brew_links.brew_link_uri(value).startswith('brew://')
 
 
 def _appstream_argv():

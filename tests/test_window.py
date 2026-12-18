@@ -172,11 +172,11 @@ def test_window_workflows(tmp_path, monkeypatch):
     
     # Test backend loading changed
     win.backend.loading = False
-    win.deeplink_router.package_to_open = 'ripgrep'
+    win.deeplink_router.package_to_open = ('ripgrep', None)
     win._on_backend_loading_changed(win.backend, None)
     
     # Test _check_deeplink
-    win.deeplink_router.package_to_open = 'firefox'
+    win.deeplink_router.package_to_open = ('firefox', None)
     win.deeplink_router.tap_to_open = 'hanthor/tap'
     win._check_deeplink()
     

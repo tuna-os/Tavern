@@ -69,6 +69,7 @@ tavern_sources = [
   'backend_ui.py',
   'brew_env.py',
   'brew_commands.py',
+  'brew_links.py',
   'command_dialog.py',
   'maintenance_page.py',
   'brewfile_plan.py',

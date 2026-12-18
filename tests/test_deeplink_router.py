@@ -42,8 +42,11 @@ def test_formula_precedes_cask_and_lookup_reads_current_catalog(ctx):
     ctx.backend.casks = [cask]
     assert ctx.router.find_package_by_name('same') is formula
     assert ctx.router.find_package_by_name('cask app') is cask
+    assert ctx.router.find_package_by_name('same', 'cask') is cask
+    assert ctx.router.find_package_by_name('same', 'formula') is formula
     ctx.backend.formulae = []
     assert ctx.router.find_package_by_name('same') is cask
+    assert ctx.router.find_package_by_name('same', 'formula') is None
 
 
 @pytest.mark.parametrize('target', [None, '', '  ', 'missing'])
@@ -56,9 +59,8 @@ def test_package_miss_can_be_silent(ctx, target):
 
 
 def test_pending_package_waits_for_casks_and_opens_once(ctx):
-    ctx.router.package_to_open = 'firefox'
+    ctx.router.package_to_open = ('firefox', None)
     ctx.router.check_pending()
-    assert ctx.router.package_to_open == 'firefox'
     ctx.view.show_message.assert_not_called()
     cask = package('firefox', 'Firefox')
     ctx.backend.casks = [cask]
@@ -82,7 +84,7 @@ def test_pending_tap_retries_silently_and_opens_once(ctx):
 
 
 def test_final_load_reports_each_miss_once_and_opens_brewfile_once(ctx):
-    ctx.router.package_to_open = 'missing-pkg'
+    ctx.router.package_to_open = ('missing-pkg', None)
     ctx.router.tap_to_open = 'missing/tap'
     ctx.router.brewfile_to_open = '/tmp/Brewfile'
     ctx.router.check_pending()

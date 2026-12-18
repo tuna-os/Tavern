@@ -99,7 +99,7 @@ The cask handles both platforms: `Tavern.app` on macOS and a prebuilt AppImage o
 
 ### Command-line and links
 
-Launch Tavern directly into a package, tap, or Brewfile view. Pass the target to
+Launch Tavern directly into a package, tap, search, or Brewfile view. Pass the target to
 Tavern's executable (for example, `tavern` on Linux) or **after the application
 ID** in `flatpak run org.tunaos.tavern`. These launch targets open the GUI; they
 are not headless install commands.
@@ -112,6 +112,7 @@ are not headless install commands.
 | Cask link | `brew://cask/NAME` (also `brew://casks/NAME`) |
 | Package-name shorthand | `brew://NAME` |
 | Tap link | `brew://tap/OWNER/REPO` |
+| Search | `brew://search/QUERY` (percent-encode the query, e.g. `brew://search/video%20editor`) |
 | Homebrew web link | `https://formulae.brew.sh/formula/NAME`, `https://formulae.brew.sh/cask/NAME` |
 
 For example, with the Linux executable on your PATH:

@@ -5,6 +5,7 @@ import gi
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio
 
+from .brew_links import brew_link_target
 from .external_links import open_brew_link
 from .search_provider import TavernSearchProvider
 
@@ -28,11 +29,11 @@ class TavernSearchService(Gio.Application):
         self._provider.unexport()
         Gio.Application.do_dbus_unregister(self, connection, object_path)
 
-    def open_package(self, package_name):
-        open_brew_link(f'formula/{package_name}')
+    def open_package(self, result_id):
+        open_brew_link(result_id)
 
     def open_search(self, query):
-        open_brew_link(query)
+        open_brew_link(brew_link_target('search', query))
 
 
 def main(desktop_app_id='org.tunaos.tavern'):
