@@ -16,6 +16,12 @@ from .logging_util import get_logger
 
 _ = gettext.gettext
 
+
+def _is_brewfile_name(name):
+    """True for the file names the text/x-brewfile MIME type claims."""
+    return name == 'Brewfile' or name.endswith('.Brewfile')
+
+
 _log = get_logger('application')
 
 
@@ -192,6 +198,13 @@ class TavernApplication(Adw.Application):
             self._tap_to_open = tap_name
 
         if brewfile_path:
+            # The shell does not expand ~ in `--brewfile=~/x`.
+            brewfile_path = os.path.expanduser(brewfile_path)
+            # A second `tavern` process forwards its command line to the
+            # running instance, whose working directory is not the caller's.
+            cwd = command_line.get_cwd() if command_line else None
+            if cwd:
+                brewfile_path = os.path.join(cwd, brewfile_path)
             _log.info('Opening Brewfile from command-line: %s', brewfile_path)
             self._brewfile_to_open = brewfile_path
 
@@ -262,7 +275,7 @@ class TavernApplication(Adw.Application):
         win = self.props.active_window
         for gfile in files:
             path = gfile.get_path()
-            if path and path.endswith('.Brewfile'):
+            if path and _is_brewfile_name(os.path.basename(path)):
                 _log.info('Opening Brewfile: %s', path)
                 win.open_brewfile(path)
 
