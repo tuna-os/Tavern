@@ -153,8 +153,15 @@ def test_fixed_command_lines_hold_no_outside_text():
         for call in found.get(key, []):
             if not call.args:
                 continue
-            names = {n.id for n in ast.walk(call.args[0]) if isinstance(n, ast.Name)}
-            attrs = [n for n in ast.walk(call.args[0]) if isinstance(n, (ast.Attribute, ast.Subscript, ast.JoinedStr))]
+            argv = call.args[0]
+            nodes = [
+                node for node in ast.walk(argv)
+                if not (isinstance(argv, ast.Call)
+                        and _dotted(argv.func) == 'backend_transport._brew_cmd'
+                        and (node is argv.func or node is argv.func.value))
+            ]
+            names = {n.id for n in nodes if isinstance(n, ast.Name)}
+            attrs = [n for n in nodes if isinstance(n, (ast.Attribute, ast.Subscript, ast.JoinedStr))]
             extra = names - entry['fixed_names']
             if extra or attrs:
                 problems.append(f'{key[0]}:{call.lineno} {key[1]}() is listed as fixed but its '

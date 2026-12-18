@@ -5,6 +5,9 @@ from pathlib import Path
 
 
 BACKEND_LEAVES = (
+    'backend_transport.py',
+    'brew_env.py',
+    'url_security.py',
     'backend_cache.py',
     'backend_remote.py',
     'backend_state.py',
@@ -22,7 +25,7 @@ def test_backend_leaves_do_not_import_composition_root():
         tree = ast.parse((source_dir / filename).read_text(encoding='utf-8'))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and (
-                node.module == 'backend'
+                node.module in {'backend', 'tavern.backend'}
                 or (node.level and any(alias.name == 'backend' for alias in node.names))
             ):
                 violations.append(f'{filename}:{node.lineno}')
@@ -34,25 +37,31 @@ def test_backend_leaves_do_not_import_composition_root():
     assert not violations, 'backend leaf imports composition root: ' + ', '.join(violations)
 
 
-def test_backend_leaves_do_not_import_sibling_leaves():
+def test_backend_leaves_only_share_transport():
     source_dir = Path(__file__).parents[1] / 'src'
     leaf_modules = {name[:-3] for name in BACKEND_LEAVES}
+    allowed = {
+        'backend_transport.py': {'brew_env', 'url_security'},
+        **dict.fromkeys(('backend_remote.py', 'backend_state.py', 'media.py', 'taps.py'),
+                        {'backend_transport'}),
+    }
     violations = []
 
     for filename in BACKEND_LEAVES:
         tree = ast.parse((source_dir / filename).read_text(encoding='utf-8'))
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                short = node.module.rsplit('.', 1)[-1]
-                if node.level and short in leaf_modules and short != filename[:-3]:
-                    violations.append(f'{filename}:{node.lineno}')
+            if isinstance(node, ast.ImportFrom) and node.level:
+                imports = (node.module,) if node.module else (alias.name for alias in node.names)
             elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    short = alias.name.rsplit('.', 1)[-1]
-                    if short in leaf_modules:
-                        violations.append(f'{filename}:{node.lineno}')
+                imports = (alias.name for alias in node.names)
+            else:
+                continue
+            for name in imports:
+                short = name.rsplit('.', 1)[-1]
+                if short in leaf_modules and short != filename[:-3] and short not in allowed.get(filename, ()):
+                    violations.append(f'{filename}:{node.lineno} imports {short}')
 
-    assert not violations, 'backend leaf imports sibling leaf: ' + ', '.join(violations)
+    assert not violations, 'unexpected backend leaf imports: ' + ', '.join(violations)
 
 
 # docs/ARCHITECTURE.md: the backend is the only layer that uses the network.
