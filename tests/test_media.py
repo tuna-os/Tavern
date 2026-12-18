@@ -9,7 +9,9 @@
 
 import json
 import os
+import struct
 import threading
+import zlib
 from types import SimpleNamespace
 import socket
 from urllib.request import Request
@@ -19,7 +21,7 @@ import tavern.url_security as us
 import tavern.media as media_mod
 from tavern.media import MediaMixin
 from tavern.package import Package
-from gi.repository import GObject, GdkPixbuf
+from gi.repository import GLib, GObject, GdkPixbuf
 
 
 class _FakeResp:
@@ -87,6 +89,23 @@ def _urlopen(handlers):
     return urlopen
 
 
+def _png_stand_in(fill=b'0'):
+    """A PNG signature and a real IHDR (16 x 16), then filler. Over 200 bytes.
+
+    media.py reads the stated size from the header before it makes a loader,
+    so a stand-in payload needs a header that states a size. The filler does
+    not decode: use this with a stubbed loader.
+    """
+    ihdr = struct.pack('>I4sIIBBBBB', 13, b'IHDR', 16, 16, 8, 6, 0, 0, 0)
+    return b'\x89PNG\r\n\x1a\n' + ihdr + fill * 300
+
+
+def _jpeg_header(width, height, before=b''):
+    """The start of a JPEG: SOI, optional segments, and one SOF0 frame header."""
+    sof = struct.pack('>HBHHB', 17, 8, height, width, 3) + bytes(9)
+    return b'\xff\xd8' + before + b'\xff\xc0' + sof
+
+
 @pytest.fixture
 def fake_github_readme(monkeypatch):
     """Serve a README with a couple of markdown + html images."""
@@ -140,6 +159,9 @@ def stub_pixbuf_loader(monkeypatch):
     real = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 4)
 
     class _FakeLoader:
+        def connect(self, signal, handler):
+            return 1
+
         def write(self, data):
             return True
 
@@ -330,13 +352,14 @@ class TestFetchReadmeThread:
 class TestFetchIcon:
     def _png_bytes(self):
         # Minimal valid-enough payload (>200 bytes) — content matters only for
-        # length checks and pixbuf loader, which is stubbed.
-        return b'\x89PNG\r\n\x1a\n' + b'0' * 300
+        # length checks, the stated-size check, and pixbuf loader, which is
+        # stubbed.
+        return _png_stand_in()
 
     def test_cached_icon_used(self, host, monkeypatch):
         icon_path = os.path.join(host._cache_dir, 'icon_ripgrep.png')
         with open(icon_path, 'wb') as f:
-            f.write(b'cached')
+            f.write(_png_stand_in())
 
         pixbuf = GdkPixbuf.Pixbuf()
         monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale',
@@ -382,7 +405,7 @@ class TestFetchIcon:
 
     def test_ico_conversion_path(self, host, monkeypatch, stub_pixbuf_loader):
         # Build a real ICO containing an embedded PNG so ico_to_png decodes it.
-        png = b'\x89PNG\r\n\x1a\n' + b'1' * 300
+        png = _png_stand_in(b'1')
         ico = struct_pack_ico(png)
         html = b'<html><head><link rel="icon" href="/favicon.ico"></head></html>'
         monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
@@ -410,7 +433,7 @@ class TestFetchAvatarPixbuf:
 
         def fake_urlopen(req, timeout=None):
             seen.append(req.full_url)
-            return _FakeResp(b'\x89PNG\r\n\x1a\n' + b'0' * 300)
+            return _FakeResp(_png_stand_in())
 
         monkeypatch.setattr(media_mod, 'urlopen', fake_urlopen)
         pb = host.fetch_avatar_pixbuf('owner', size=36)
@@ -435,7 +458,7 @@ class TestFetchScreenshot:
     def test_cached_screenshot_used(self, host, idle, monkeypatch):
         shot = os.path.join(host._cache_dir, 'screenshot_app.jpg')
         with open(shot, 'wb') as f:
-            f.write(b'cached-jpg')
+            f.write(_jpeg_header(800, 600))
 
         pixbuf = GdkPixbuf.Pixbuf()
         monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale',
@@ -449,7 +472,7 @@ class TestFetchScreenshot:
         assert args[1] is pixbuf
 
     def test_download_saves_and_returns(self, host, idle, monkeypatch, stub_pixbuf_loader):
-        data = b'\xff\xd8\xff\xe0' + b'2' * 500  # fake jpeg > 100 bytes
+        data = _jpeg_header(800, 600) + b'2' * 500  # fake jpeg > 100 bytes
         monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
             ('tavern-metadata', _FakeResp(data, headers={'Content-Type': 'image/jpeg'})),
         ]))
@@ -545,6 +568,623 @@ class TestCacheSlug:
         # No separators survive; any ``..`` artifact is collapsed.
         assert '/' not in slug
         assert '..' not in slug
+
+
+def _png(width, height):
+    """A real 1-bit grey PNG that states this size. A few kilobytes at most."""
+    def chunk(kind, body):
+        return (struct.pack('>I', len(body)) + kind + body
+                + struct.pack('>I', zlib.crc32(kind + body)))
+
+    rows = (b'\x00' + bytes((width + 7) // 8)) * height
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 1, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows, 9))
+            + chunk(b'IEND', b''))
+
+
+def _gif_pixels(count):
+    """The LZW data of `count` pixels of colour 0, in one data sub-block.
+
+    A clear code (4) comes before each pixel, so each code stays 3 bits wide.
+    The last code (5) is the end of the data.
+    """
+    codes = [4, 0] * count + [5]
+    bits = sum(code << (3 * place) for place, code in enumerate(codes))
+    data = bits.to_bytes((3 * len(codes) + 7) // 8, 'little')
+    assert len(data) <= 255
+    return b'\x02' + bytes([len(data)]) + data + b'\x00'
+
+
+def _gif(screen, frames, colours=False, pixels=False):
+    """A GIF with this screen size and one LZW stream for each frame.
+
+    Each stream has one pixel, which is all that a test of the header needs.
+    A strict decoder refuses such a frame as truncated when the frame states
+    more than one pixel. With `pixels`, each stream has each pixel of its
+    frame, so each decoder can decode the file.
+    """
+    table = bytes(6) if colours else b''
+    flags = 0x80 if colours else 0
+    out = b'GIF89a' + struct.pack('<HHBBB', *screen, flags, 0, 0) + table
+    for width, height in frames:
+        out += b'\x21\xf9\x04\x00\x00\x00\x00\x00'  # graphic control extension
+        out += b'\x2c' + struct.pack('<HHHHB', 0, 0, width, height, flags) + table
+        out += _gif_pixels(width * height if pixels else 1)
+    return out + b'\x3b'
+
+
+def _riff(*chunks):
+    body = b'WEBP' + b''.join(chunks)
+    return b'RIFF' + struct.pack('<I', len(body)) + body
+
+
+def _chunk(name, body):
+    return name + struct.pack('<I', len(body)) + body + bytes(len(body) & 1)
+
+
+def _uint24(value):
+    return struct.pack('<I', value)[:3]
+
+
+def _vp8x(width, height):
+    return _chunk(b'VP8X', bytes(4) + _uint24(width - 1) + _uint24(height - 1))
+
+
+def _vp8(width, height):
+    return _chunk(b'VP8 ', bytes(3) + b'\x9d\x01\x2a' + struct.pack('<HH', width, height))
+
+
+def _vp8l(width, height):
+    return _chunk(b'VP8L', b'\x2f' + struct.pack('<I', (width - 1) | (height - 1) << 14))
+
+
+def _anmf(width, height, *chunks):
+    return _chunk(b'ANMF', bytes(6) + _uint24(width - 1) + _uint24(height - 1)
+                  + bytes(4) + b''.join(chunks))
+
+
+def _svg(width, height):
+    return ('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" '
+            'width="%d" height="%d"><rect width="100%%" height="100%%"/></svg>'
+            % (width, height)).encode()
+
+
+def _skip_if_glycin_cannot_start(error):
+    # Modern GdkPixbuf decodes through glycin, which starts its own nested
+    # `flatpak-spawn --sandbox`. That cannot start inside the build-time
+    # `flatpak-builder --run` sandbox that the pytest-flatpak job uses: a limit
+    # of the test harness, not a decode failure (see test_bgra_dib_conversion
+    # in test_backend.py). Skip only this known signature.
+    if 'glycin' not in str(error) and 'Loader process exited early' not in str(error):
+        raise error
+    pytest.skip(f'glycin cannot nest its own sandbox inside flatpak-builder --run: {error}')
+
+
+@pytest.fixture
+def real_decoder():
+    """Skip a test that needs GdkPixbuf to decode where it cannot decode.
+
+    The tests that need no decode run in each job: a refusal comes from the
+    header bytes, before a loader exists.
+    """
+    loader = GdkPixbuf.PixbufLoader()
+    try:
+        loader.write(_png(1, 1))
+        loader.close()
+    except GLib.Error as e:
+        _skip_if_glycin_cannot_start(e)
+
+
+@pytest.fixture
+def svg_decoder(real_decoder):
+    """Skip a test that needs the SVG loader where GdkPixbuf has none."""
+    if not any(f.get_name() == 'svg' for f in GdkPixbuf.Pixbuf.get_formats()):
+        pytest.skip('GdkPixbuf has no SVG loader here')
+
+
+class TestStatedSizes:
+    """media.py reads the stated size itself. No test here uses GdkPixbuf."""
+
+    def test_png(self):
+        assert media_mod._stated_sizes(_png(640, 480)) == [(640, 480)]
+
+    def test_png_states_up_to_32_bits(self):
+        header = _png(1, 1)[:16] + struct.pack('>II', 2 ** 31 - 1, 2 ** 31 - 1)
+        assert media_mod._stated_sizes(header) == [(2 ** 31 - 1, 2 ** 31 - 1)]
+
+    @pytest.mark.parametrize('data', [
+        b'\x89PNG\r\n\x1a\n',                                      # nothing after the signature
+        b'\x89PNG\r\n\x1a\n' + b'0' * 300,                         # no IHDR
+        b'\x89PNG\r\n\x1a\n\x00\x00\x00\x04CgBI' + bytes(300),     # a chunk before IHDR
+        _png(8, 8)[:23],                                           # IHDR cut in the height
+    ])
+    def test_png_without_a_readable_ihdr_states_nothing(self, data):
+        assert media_mod._stated_sizes(data) == []
+
+    def test_jpeg(self):
+        assert media_mod._stated_sizes(_jpeg_header(800, 600)) == [(800, 600)]
+
+    def test_jpeg_frame_header_after_other_segments(self):
+        app0 = b'\xff\xe0' + struct.pack('>H', 16) + b'JFIF\x00' + bytes(9)
+        exif = b'\xff\xe1' + struct.pack('>H', 65535) + bytes(65533)
+        dht = b'\xff\xc4' + struct.pack('>H', 5) + bytes(3)
+        data = _jpeg_header(1024, 768, before=app0 + exif + dht)
+        assert media_mod._stated_sizes(data) == [(1024, 768)]
+
+    def test_jpeg_fill_bytes_and_stray_bytes_before_a_marker(self):
+        # A decoder goes past these, so the reader must also go past them.
+        data = b'\xff\xd8' + b'junk' + b'\xff\xff\xff' + _jpeg_header(320, 200)[2:]
+        assert media_mod._stated_sizes(data) == [(320, 200)]
+
+    @pytest.mark.parametrize('marker', [0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC9, 0xCA, 0xCF])
+    def test_jpeg_each_frame_type(self, marker):
+        data = bytearray(_jpeg_header(100, 50))
+        data[3] = marker
+        assert media_mod._stated_sizes(bytes(data)) == [(100, 50)]
+
+    def test_jpeg_second_frame_header_after_a_scan_is_read(self):
+        # The scan data holds a stuffed FF 00 and a restart marker. They are
+        # not segments. The frame header after the scan is one.
+        scan = b'\xff\xda' + struct.pack('>H', 8) + bytes(6) + b'\x12\xff\x00\x34\xff\xd0\x56'
+        data = _jpeg_header(16, 16) + scan + _jpeg_header(30000, 30000)[2:]
+        assert media_mod._stated_sizes(data) == [(16, 16), (30000, 30000)]
+
+    def test_jpeg_reading_stops_at_the_end_of_image(self):
+        data = _jpeg_header(16, 16) + b'\xff\xd9' + _jpeg_header(30000, 30000)
+        assert media_mod._stated_sizes(data) == [(16, 16)]
+
+    @pytest.mark.parametrize('data', [
+        b'\xff\xd8',
+        b'\xff\xd8\xff\xe0' + b'2' * 500,                # a segment that runs off the end
+        b'\xff\xd8\xff\xdb\x00\x00' + bytes(300),        # a segment length under 2
+        _jpeg_header(800, 600)[:8],                      # frame header cut in the size
+        b'\xff\xd8\xff\xd9' + _jpeg_header(800, 600),    # end of image comes first
+    ])
+    def test_jpeg_without_a_readable_frame_header_states_nothing(self, data):
+        assert media_mod._stated_sizes(data) == []
+
+    def test_gif_screen_and_frames(self):
+        assert media_mod._stated_sizes(_gif((3, 2), [(3, 2)])) == [(3, 2), (3, 2)]
+
+    def test_gif_colour_tables_are_stepped_over(self):
+        data = _gif((10, 10), [(10, 10), (4, 4)], colours=True)
+        assert media_mod._stated_sizes(data) == [(10, 10), (10, 10), (4, 4)]
+
+    def test_gif_frame_larger_than_the_screen_is_read(self):
+        data = _gif((1, 1), [(1, 1), (65535, 65535)])
+        assert (65535, 65535) in media_mod._stated_sizes(data)
+
+    def test_gif_cut_short_states_what_it_has(self):
+        data = _gif((5, 5), [(5, 5), (7, 7)])
+        assert media_mod._stated_sizes(data[:-4]) == [(5, 5), (5, 5), (7, 7)]
+        assert media_mod._stated_sizes(data[:13]) == [(5, 5)]
+
+    def test_gif_with_an_unknown_block_states_nothing(self):
+        # Some decoders go past an unknown block and some stop. A frame can
+        # be after it, so the file is not one that Tavern can read.
+        data = _gif((5, 5), [(5, 5)])[:-1] + b'\x99' + _gif((1, 1), [(65535, 65535)])[13:]
+        assert media_mod._stated_sizes(data) == []
+
+    def test_gif_header_cut_short_states_nothing(self):
+        assert media_mod._stated_sizes(b'GIF89a\x01\x00') == []
+
+    def test_webp_lossy(self):
+        assert media_mod._stated_sizes(_riff(_vp8(640, 480))) == [(640, 480)]
+
+    def test_webp_lossy_scale_bits_are_not_part_of_the_size(self):
+        assert media_mod._stated_sizes(_riff(_vp8(640 | 0xC000, 480 | 0x4000))) == [(640, 480)]
+
+    def test_webp_lossless(self):
+        assert media_mod._stated_sizes(_riff(_vp8l(16384, 9))) == [(16384, 9)]
+
+    def test_webp_canvas_and_bitstream_are_both_read(self):
+        # The canvas states a small size. The bitstream states the real one.
+        data = _riff(_vp8x(1, 1), _chunk(b'ICCP', b'abc'), _vp8l(16384, 16384))
+        assert media_mod._stated_sizes(data) == [(1, 1), (16384, 16384)]
+
+    def test_webp_animation_frames_and_their_bitstreams_are_read(self):
+        data = _riff(_vp8x(64, 64), _chunk(b'ANIM', bytes(6)),
+                     _anmf(64, 64, _vp8l(64, 64)),
+                     _anmf(2 ** 24, 2 ** 24, _chunk(b'ALPH', b'a'), _vp8(16383, 16383)))
+        assert media_mod._stated_sizes(data) == [
+            (64, 64), (64, 64), (64, 64), (2 ** 24, 2 ** 24), (16383, 16383)]
+
+    @pytest.mark.parametrize('data', [
+        _riff(),
+        _riff(_chunk(b'ICCP', b'abcd')),                             # no bitstream
+        _riff(_chunk(b'VP8 ', b'\x01' + bytes(2) + b'\x9d\x01\x2a' + bytes(4))),  # not a key frame
+        _riff(_chunk(b'VP8 ', bytes(3) + b'\x00\x00\x00' + bytes(4))),            # no start code
+        _riff(_chunk(b'VP8L', b'\x00' + bytes(4))),                  # no signature byte
+        _riff(_vp8x(8, 8))[:-3],                                     # canvas cut short
+        _riff(_vp8(8, 8))[:-2],                                      # bitstream cut short
+    ])
+    def test_webp_without_a_readable_size_states_nothing(self, data):
+        assert media_mod._stated_sizes(data) == []
+
+    @pytest.mark.parametrize('data', [
+        b'',
+        b'x' * 300,
+        b'II*\x00' + bytes(300),                    # TIFF
+        b'MM\x00*' + bytes(300),                    # TIFF
+        b'BM' + bytes(300),                         # BMP
+        b'\x00\x00\x01\x00' + bytes(300),           # ICO
+        bytes(4) + b'ftypavif' + bytes(300),        # AVIF
+        b'\xff\x0a' + bytes(300),                   # JPEG XL
+        b'RIFF' + bytes(4) + b'AVI ' + bytes(300),  # RIFF, but not WebP
+        _svg(16, 16),
+    ])
+    def test_other_formats_are_not_read(self, data):
+        assert media_mod._stated_sizes(data) is None
+
+
+class TestCheckStatedSize:
+    """What gets to a decoder, decided from the bytes only."""
+
+    AT_CAP = (4096, 4096)
+    OVER_CAP = (4097, 4096)
+
+    @pytest.mark.parametrize('data', [
+        _png(*AT_CAP),
+        _jpeg_header(*AT_CAP),
+        _gif((4096, 4096), [(4096, 4096)]),
+        _riff(_vp8x(*AT_CAP), _vp8l(*AT_CAP)),
+    ], ids=['png', 'jpeg', 'gif', 'webp'])
+    def test_raster_image_at_the_cap_is_allowed(self, data):
+        assert media_mod._check_stated_size(data) is False
+
+    @pytest.mark.parametrize('data', [
+        _png(*OVER_CAP),
+        _jpeg_header(*OVER_CAP),
+        _jpeg_header(65535, 65535),
+        _gif((4097, 4096), [(1, 1)]),
+        _gif((1, 1), [(4097, 4096)]),
+        _riff(_vp8x(*OVER_CAP), _vp8l(1, 1)),
+        _riff(_vp8x(1, 1), _vp8l(*OVER_CAP)),
+        _riff(_vp8(4097, 4096)),
+        _riff(_vp8x(1, 1), _anmf(*OVER_CAP, _vp8l(1, 1))),
+    ], ids=['png', 'jpeg', 'jpeg-max', 'gif-screen', 'gif-frame', 'webp-canvas',
+            'webp-bitstream', 'webp-lossy', 'webp-frame'])
+    def test_raster_image_over_the_cap_is_refused(self, data):
+        with pytest.raises(MemoryError):
+            media_mod._check_stated_size(data)
+
+    def test_a_small_file_can_state_a_large_size(self):
+        data = _png(1, 1)[:16] + struct.pack('>II', 2 ** 31 - 1, 2 ** 31 - 1) + bytes(300)
+        with pytest.raises(MemoryError):
+            media_mod._check_stated_size(data)
+
+    @pytest.mark.parametrize('data', [
+        _png(1, 1)[:16] + struct.pack('>II', 0, 16) + bytes(300),
+        _jpeg_header(0, 600),     # a height of 0 means "stated later" in JPEG
+        _jpeg_header(800, 0),
+        _gif((0, 0), [(4, 4)]),
+        _riff(_vp8(0, 16)),
+    ], ids=['png', 'jpeg-width', 'jpeg-height', 'gif', 'webp'])
+    def test_empty_stated_size_is_refused(self, data):
+        with pytest.raises(ValueError):
+            media_mod._check_stated_size(data)
+
+    @pytest.mark.parametrize('data', [
+        b'\x89PNG\r\n\x1a\n' + b'0' * 300,
+        b'\xff\xd8\xff\xe0' + b'2' * 500,
+        _riff(_chunk(b'ICCP', b'abcd')),
+    ], ids=['png', 'jpeg', 'webp'])
+    def test_known_format_that_states_no_size_is_refused(self, data):
+        with pytest.raises(ValueError):
+            media_mod._check_stated_size(data)
+
+    @pytest.mark.parametrize('data', [
+        b'x' * 300,
+        b'II*\x00' + bytes(300),
+        b'BM' + bytes(300),
+        bytes(4) + b'ftypavif' + bytes(300),
+        b'\x1f\x8b\x08' + bytes(300),            # gzip: can be a compressed SVG
+        b'<html><body>not found</body></html>',
+        # TGA has no signature: byte 0 is a free length, here "<".
+        b'<\x00\x02' + bytes(9) + struct.pack('<HH', 30000, 30000) + b'\x18\x00' + bytes(300),
+        b' \x00\x02' + bytes(9) + struct.pack('<HH', 30000, 30000) + b'\x18\x00' + bytes(300),
+    ], ids=['junk', 'tiff', 'bmp', 'avif', 'gzip', 'html', 'tga', 'tga-space'])
+    def test_format_that_tavern_does_not_read_is_refused(self, data):
+        with pytest.raises(ValueError):
+            media_mod._check_stated_size(data)
+
+    @pytest.mark.parametrize('data', [
+        _svg(16, 16),
+        b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+        b'<svg>',
+        b'<svg/>',
+        b'\xef\xbb\xbf\n  <?xml version="1.0"?><svg/>',
+        b'<!-- a comment --><svg/>',
+        b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x"><svg/>',
+    ])
+    def test_svg_document_is_passed_as_svg(self, data):
+        assert media_mod._check_stated_size(data) is True
+
+    def test_svg_start_must_be_in_the_first_kilobyte(self):
+        with pytest.raises(ValueError):
+            media_mod._check_stated_size(b' ' * 2000 + b'<svg/>')
+
+
+class TestPixelCap:
+    """The byte cap does not bound a decode: a small file can state any size.
+
+    AT_CAP states exactly MAX_IMAGE_PIXELS and OVER_CAP states one column
+    more. Each file is under 20 KiB. A test that needs a real decode takes the
+    real_decoder fixture. The tests of a refusal need no decode: they also run
+    where GdkPixbuf cannot decode, and the loader in them must not be made.
+    """
+
+    AT_CAP = (4096, 4096)
+    OVER_CAP = (4097, 4096)
+
+    def _no_network(self, monkeypatch):
+        def refuse(*args, **kwargs):
+            raise OSError('no network')
+
+        monkeypatch.setattr(media_mod, 'urlopen', refuse)
+
+    def _no_decoder(self, monkeypatch):
+        """Record each call into GdkPixbuf's decoders. The list must stay empty.
+
+        The fetch functions catch each exception, so an exception here does
+        not fail a test: the test must look at the list.
+        """
+        reached = []
+
+        def record(name):
+            def refuse(*args, **kwargs):
+                reached.append(name)
+                raise AssertionError('the image got to a decoder')
+            return refuse
+
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', record('PixbufLoader'))
+        for name in ('new_from_file_at_scale', 'new_from_file', 'get_file_info'):
+            monkeypatch.setattr(GdkPixbuf.Pixbuf, name, staticmethod(record(name)))
+        return reached
+
+    def test_sizes_sit_on_the_cap(self):
+        assert self.AT_CAP[0] * self.AT_CAP[1] == media_mod.MAX_IMAGE_PIXELS
+        assert self.OVER_CAP[0] * self.OVER_CAP[1] > media_mod.MAX_IMAGE_PIXELS
+        assert len(_png(*self.OVER_CAP)) < 20 * 1024
+
+    def test_image_at_the_cap_decodes(self, real_decoder):
+        pixbuf = media_mod._decode_capped(_png(*self.AT_CAP))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == self.AT_CAP
+
+    def test_stated_size_is_the_size_that_is_decoded(self, real_decoder):
+        for data in (_png(31, 17), _gif((3, 2), [(3, 2)], colours=True, pixels=True)):
+            pixbuf = media_mod._decode_capped(data)
+            assert (pixbuf.get_width(), pixbuf.get_height()) == media_mod._stated_sizes(data)[0]
+
+    def test_image_over_the_cap_is_refused_before_a_loader_is_made(self, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        with pytest.raises(MemoryError):
+            media_mod._decode_capped(_png(*self.OVER_CAP))
+        assert reached == []
+
+    def test_unreadable_format_is_refused_before_a_loader_is_made(self, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        with pytest.raises(ValueError):
+            media_mod._decode_capped(b'II*\x00' + bytes(300))
+        assert reached == []
+
+    def test_damaged_image_still_raises_the_loader_error(self):
+        with pytest.raises(GLib.Error):
+            media_mod._decode_capped(_png(8, 8)[:40])
+
+    def test_loader_that_states_a_larger_size_is_refused(self, monkeypatch):
+        # The second check: the header passes, but the loader reports more.
+        class _Loader:
+            def connect(self, signal, handler):
+                self.handler = handler
+
+            def get_format(self):
+                return SimpleNamespace(get_name=lambda: 'png')
+
+            def set_size(self, width, height):
+                self.size = (width, height)
+
+            def write(self, data):
+                self.handler(self, 4097, 4096)
+
+            def close(self):
+                assert self.size == (0, 0)
+                raise GLib.Error('stopped')
+
+            def get_pixbuf(self):
+                raise AssertionError('a refused image must not be used')
+
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', _Loader)
+        with pytest.raises(MemoryError):
+            media_mod._decode_capped(_png(8, 8))
+
+    @pytest.mark.parametrize('data, loader_format', [
+        (_svg(16, 16), 'tga'),     # passed as SVG, decoded as a raster format
+        (_png(8, 8), 'svg'),       # read as PNG, decoded as SVG
+    ])
+    def test_loader_that_picks_a_different_format_is_refused(self, monkeypatch, data, loader_format):
+        class _Loader:
+            def connect(self, signal, handler):
+                self.handler = handler
+
+            def get_format(self):
+                return SimpleNamespace(get_name=lambda: loader_format)
+
+            def set_size(self, width, height):
+                self.size = (width, height)
+
+            def write(self, data):
+                self.handler(self, 16, 16)
+
+            def close(self):
+                assert self.size == (0, 0)
+
+            def get_pixbuf(self):
+                raise AssertionError('a refused image must not be used')
+
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', _Loader)
+        with pytest.raises(ValueError):
+            media_mod._decode_capped(data)
+
+    def test_svg_under_the_cap_decodes(self, svg_decoder):
+        pixbuf = media_mod._decode_capped(_svg(32, 16))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (32, 16)
+
+    @pytest.mark.parametrize('size', [(4097, 4096), (100000, 100000)])
+    def test_svg_over_the_cap_is_refused(self, svg_decoder, size):
+        with pytest.raises(MemoryError):
+            media_mod._decode_capped(_svg(*size))
+
+    def test_svg_over_the_cap_is_drawn_as_one_pixel(self, monkeypatch):
+        # An SVG loader draws at the size it is given. 0 x 0 does not stop
+        # a glycin loader, so the size must be one that is cheap to draw.
+        class _Loader:
+            def connect(self, signal, handler):
+                self.handler = handler
+
+            def get_format(self):
+                return SimpleNamespace(get_name=lambda: 'svg')
+
+            def set_size(self, width, height):
+                self.size = (width, height)
+
+            def write(self, data):
+                self.handler(self, 100000, 100000)
+
+            def close(self):
+                assert self.size == (1, 1)
+
+            def get_pixbuf(self):
+                raise AssertionError('a refused image must not be used')
+
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', _Loader)
+        with pytest.raises(MemoryError):
+            media_mod._decode_capped(_svg(100000, 100000))
+
+    def test_icon_over_the_cap_is_not_used_and_not_cached(self, host, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(_png(*self.OVER_CAP))),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/app.png')
+        assert host._fetch_icon(pkg) is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+        assert reached == []
+
+    def test_icon_in_an_unreadable_format_is_not_used_and_not_cached(self, host, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(b'II*\x00' + bytes(300))),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/app.tiff')
+        assert host._fetch_icon(pkg) is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+        assert reached == []
+
+    def test_icon_at_the_cap_is_used_and_cached(self, host, monkeypatch, real_decoder):
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(_png(*self.AT_CAP))),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/app.png')
+        pixbuf = host._fetch_icon(pkg)
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (64, 64)
+        assert os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+
+    def test_ico_is_converted_whatever_the_url_and_the_content_type_say(
+            self, host, monkeypatch, stub_pixbuf_loader):
+        # An ICO is not a format that Tavern reads a size from. The bytes
+        # show that it is an ICO, and the PNG inside it gets the size check.
+        ico = struct_pack_ico(_png_stand_in())
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(ico, headers={'Content-Type': 'application/octet-stream'})),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/favicon')
+        assert host._fetch_icon(pkg) is not None
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'rb') as f:
+            assert f.read() == _png_stand_in()
+
+    def test_ico_that_holds_an_image_over_the_cap_is_refused(self, host, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        ico = struct_pack_ico(_png(*self.OVER_CAP))
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('icons.example.com', _FakeResp(ico, headers={'Content-Type': 'image/x-icon'})),
+        ]))
+        pkg = _pkg(name='app', icon_url='https://icons.example.com/favicon.ico')
+        assert host._fetch_icon(pkg) is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'icon_app.png'))
+        assert reached == []
+
+    def test_cached_icon_over_the_cap_is_not_decoded(self, host, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(_png(*self.OVER_CAP))
+        reached = self._no_decoder(monkeypatch)
+        self._no_network(monkeypatch)
+        assert host._fetch_icon(_pkg(name='app')) is None
+        assert reached == []
+
+    def test_cached_icon_in_an_unreadable_format_is_not_decoded(self, host, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(b'BM' + bytes(300))
+        reached = self._no_decoder(monkeypatch)
+        self._no_network(monkeypatch)
+        assert host._fetch_icon(_pkg(name='app')) is None
+        assert reached == []
+
+    def test_cached_file_over_the_byte_cap_is_not_decoded(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(media_mod, 'MAX_IMAGE_BYTES', 1024)
+        path = tmp_path / 'big.png'
+        path.write_bytes(_png(8, 8) + bytes(1024))
+        reached = self._no_decoder(monkeypatch)
+        with pytest.raises(MemoryError):
+            media_mod._load_cached_scaled(str(path), 64, 64)
+        assert reached == []
+
+    def test_cached_icon_at_the_cap_is_used(self, host, monkeypatch, real_decoder):
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(_png(*self.AT_CAP))
+        self._no_network(monkeypatch)
+        pixbuf = host._fetch_icon(_pkg(name='app'))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (64, 64)
+
+    def test_cached_svg_is_drawn_at_the_bounded_size(self, host, monkeypatch, svg_decoder):
+        # The cached SVG states 100000 x 100000. It is drawn at 64 x 64.
+        with open(os.path.join(host._cache_dir, 'icon_app.png'), 'wb') as f:
+            f.write(_svg(100000, 100000))
+        self._no_network(monkeypatch)
+        pixbuf = host._fetch_icon(_pkg(name='app'))
+        assert (pixbuf.get_width(), pixbuf.get_height()) == (64, 64)
+
+    def test_screenshot_over_the_cap_is_not_shown_and_not_cached(self, host, idle, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+            ('tavern-metadata', _FakeResp(_png(*self.OVER_CAP))),
+        ]))
+        pkg = _pkg(name='app')
+        host._fetch_screenshot_thread(pkg, lambda p, s: None)
+        _fn, args, _kw = idle[-1]
+        assert args[0] is pkg
+        assert args[1] is None
+        assert not os.path.exists(os.path.join(host._cache_dir, 'screenshot_app.jpg'))
+        assert reached == []
+
+    def test_cached_screenshot_over_the_cap_is_not_decoded(self, host, idle, monkeypatch):
+        with open(os.path.join(host._cache_dir, 'screenshot_app.jpg'), 'wb') as f:
+            f.write(_png(*self.OVER_CAP))
+        reached = self._no_decoder(monkeypatch)
+        self._no_network(monkeypatch)
+        pkg = _pkg(name='app')
+        host._fetch_screenshot_thread(pkg, lambda p, s: None)
+        _fn, args, _kw = idle[-1]
+        assert args[1] is None
+        assert reached == []
+
+    def test_avatar_over_the_cap_is_refused(self, host, monkeypatch):
+        reached = self._no_decoder(monkeypatch)
+        monkeypatch.setattr(media_mod, 'urlopen',
+                            lambda req, timeout=None: _FakeResp(_png(*self.OVER_CAP)))
+        assert host.fetch_avatar_pixbuf('owner') is None
+        assert reached == []
 
 
 class TestReadCapped:
