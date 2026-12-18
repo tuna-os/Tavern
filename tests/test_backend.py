@@ -4,11 +4,29 @@
 import json
 import os
 import textwrap
+import time
 
 import pytest
 
 from gi.repository import GLib, GObject
 from tavern.backend import Package, BrewBackend, _brew_cmd, _is_flatpak, _find_brew, _ico_to_png
+
+
+# How long a test may wait for a callback that goes through GLib.idle_add.
+# One iteration of the shared default main context can take most of a second
+# when earlier tests have left GLib work queued on it, so a 1-2 s deadline
+# failed depending on test order and load. Passing tests return as soon as
+# the condition clears; only a real failure waits the whole time.
+MAIN_LOOP_TIMEOUT = 10.0
+
+
+def _iterate_main_loop_while(condition, timeout=MAIN_LOOP_TIMEOUT):
+    """Run the default main context while ``condition()`` is true."""
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + timeout
+    while condition() and time.monotonic() < deadline:
+        context.iteration(False)
+        time.sleep(0.01)
 
 
 class MockCompletedProcess:
@@ -569,11 +587,7 @@ class TestBrewBackendExtensions:
         backend.fetch_popular_taps_async(cb)
         
         # Yield to GLib main loop to process callback
-        import time
-        start = time.time()
-        while not callback_called and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: not callback_called)
             
         assert len(callback_called) == 1
         assert callback_called[0] == cached_taps
@@ -597,11 +611,7 @@ class TestBrewBackendExtensions:
             
         backend.tap_async("custom/tap", cb)
         
-        import time
-        start = time.time()
-        while not callback_args and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: not callback_args)
             
         assert len(callback_args) == 1
         assert callback_args[0][0] is True
@@ -698,11 +708,7 @@ class TestBrewBackendExtensions:
         results = []
         backend.update_tap_async('foo/bar', lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: not results)
 
         assert results and results[0][0] is True
         assert any(c[:3] == ['git', '-C', str(tap_path)] and 'pull' in c
@@ -722,11 +728,7 @@ class TestBrewBackendExtensions:
         backend.update_tap_async('nope/missing',
                                  lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: not results)
 
         assert results == [(False, 'Tap nope/missing not installed')]
 
@@ -803,11 +805,7 @@ class TestBrewBackendExtensions:
         backend.pin_async(pkg, lambda ok, msg: results.append(('pin', ok)))
         backend.unpin_async(pkg, lambda ok, msg: results.append(('unpin', ok)))
 
-        import time
-        start = time.time()
-        while len(results) < 2 and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: len(results) < 2)
 
         # pin_async/unpin_async run on separate daemon threads and fire their
         # callbacks via GLib.idle_add — completion order is not guaranteed by
@@ -830,11 +828,7 @@ class TestBrewBackendExtensions:
         results = []
         backend.pin_async(flatpak_pkg, lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_main_loop_while(lambda: not results)
 
         assert results == [(False, 'Pinning only applies to formulae and casks')]
         assert called == []  # subprocess.run should not have been invoked
