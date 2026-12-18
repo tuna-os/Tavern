@@ -198,6 +198,8 @@ class TavernApplication(Adw.Application):
             self._tap_to_open = tap_name
 
         if brewfile_path:
+            # The shell does not expand ~ in `--brewfile=~/x`.
+            brewfile_path = os.path.expanduser(brewfile_path)
             # A second `tavern` process forwards its command line to the
             # running instance, whose working directory is not the caller's.
             cwd = command_line.get_cwd() if command_line else None

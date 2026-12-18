@@ -191,3 +191,18 @@ def test_command_line_absolute_brewfile_is_kept(tmp_path, monkeypatch):
     app.do_command_line(_RemoteCommandLine(['tavern', '--brewfile', path], '/nonexistent'))
 
     assert app._brewfile_to_open == path
+
+
+@pytest.mark.parametrize('args', [
+    ['tavern', '--brewfile=~/work.Brewfile'],   # the shell does not expand ~ after =
+    ['tavern', '--brewfile', '~/work.Brewfile'],  # quoted, or from a launcher
+])
+def test_command_line_brewfile_expands_the_home_directory(tmp_path, monkeypatch, args):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestTilde")
+    monkeypatch.setattr(app, 'activate', lambda: None)
+
+    app.do_command_line(_RemoteCommandLine(args, str(tmp_path / 'caller')))
+
+    assert app._brewfile_to_open == str(tmp_path / 'home' / 'work.Brewfile')
