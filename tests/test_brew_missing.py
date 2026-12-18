@@ -146,10 +146,18 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
+            def _visible_screen_name(self):
+                return 'installed'
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: False)
@@ -164,12 +172,46 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
+            def _visible_screen_name(self):
+                return 'installed'
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: True)
         assert TavernWindow._update_brew_missing_banner(mock_win) is False
         assert mock_win.brew_missing_banner.revealed is False
+
+
+class TestVisibleScreenName:
+    def _win(self, outer, inner):
+        class Stack:
+            def __init__(self, name):
+                self.name = name
+            def get_visible_child_name(self):
+                return self.name
+
+        class Win:
+            content_stack = Stack(outer)
+            main_stack = Stack(inner)
+        return Win()
+
+    def test_loading_reports_loading(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('loading', 'taps')) == 'loading'
+
+    def test_main_reports_current_page(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('main', 'taps')) == 'taps'
+
+    def test_unreadable_page_falls_back_to_outer(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('main', None)) == 'main'
