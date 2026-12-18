@@ -59,6 +59,25 @@ class TestFindBrew:
         monkeypatch.setattr(os, "access", lambda p, m: p == '/opt/homebrew/bin/brew')
         assert be._find_brew() == '/opt/homebrew/bin/brew'
 
+    def test_home_linuxbrew_candidate_used(self, monkeypatch, tmp_path):
+        # A per-user install in ~/.linuxbrew is a supported prefix
+        # (_DEFAULT_BREW_PREFIXES, and the Flatpak host probe checks it), so a
+        # session whose PATH does not include it must still find brew.
+        monkeypatch.setenv('HOME', str(tmp_path))
+        brew = str(tmp_path / '.linuxbrew' / 'bin' / 'brew')
+        monkeypatch.setattr(os.path, 'isfile', lambda p: p == brew)
+        monkeypatch.setattr(os, "access", lambda p, m: p == brew)
+        fake = subprocess.CompletedProcess(args=['which', 'brew'], returncode=1, stdout='', stderr='')
+        monkeypatch.setattr(subprocess, 'run', lambda *a, **k: fake)
+        assert be._find_brew() == brew
+
+    def test_system_linuxbrew_wins_over_home_linuxbrew(self, monkeypatch, tmp_path):
+        monkeypatch.setenv('HOME', str(tmp_path))
+        found = {'/home/linuxbrew/.linuxbrew/bin/brew', str(tmp_path / '.linuxbrew' / 'bin' / 'brew')}
+        monkeypatch.setattr(os.path, 'isfile', lambda p: p in found)
+        monkeypatch.setattr(os, "access", lambda p, m: p in found)
+        assert be._find_brew() == '/home/linuxbrew/.linuxbrew/bin/brew'
+
     def test_mac_candidate_used(self, monkeypatch):
         monkeypatch.setattr(os.path, 'isfile', lambda p: p == '/usr/local/bin/brew')
         monkeypatch.setattr(os, "access", lambda p, m: p == '/usr/local/bin/brew')
