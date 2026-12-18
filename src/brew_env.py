@@ -104,8 +104,10 @@ def _find_brew():
         _log.warning('brew executable not found on host; falling back to bare "brew"')
         return 'brew'
 
+    # Same order as the Flatpak host probe above.
     candidates = [
         '/home/linuxbrew/.linuxbrew/bin/brew',
+        os.path.expanduser('~/.linuxbrew/bin/brew'),
         '/opt/homebrew/bin/brew',
         '/usr/local/bin/brew',
     ]

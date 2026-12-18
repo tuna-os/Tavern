@@ -296,6 +296,21 @@ class TestLoadTapPackages:
         assert sorted(t['name'] for t in non_core) == ['user1/foo', 'user2/bar']
         assert f_changed is True and c_changed is True
 
+    def test_scan_finds_taps_of_a_home_linuxbrew_install(self, host, idle, tmp_path, canned_parsers, monkeypatch):
+        # brew_env treats ~/.linuxbrew as a Homebrew prefix; its repository,
+        # and so its taps, live in ~/.linuxbrew/Homebrew/Library/Taps.
+        monkeypatch.setenv('HOME', str(tmp_path))
+        taps_root = tmp_path / '.linuxbrew' / 'Homebrew' / 'Library' / 'Taps'
+        self._make_tap(taps_root, 'user1', 'foo', formulae=['alpha'])
+        real_isdir = os.path.isdir
+        other_prefixes = ('/home/linuxbrew', '/var/home/linuxbrew', '/opt/homebrew', '/usr/local/Homebrew')
+        monkeypatch.setattr(os.path, 'isdir', lambda p: not p.startswith(other_prefixes) and real_isdir(p))
+
+        tap_packages, non_core, *_ = self._last_scan(idle, host)
+
+        assert set(tap_packages) == {'user1/foo'}
+        assert [p.name for p in tap_packages['user1/foo']] == ['alpha']
+
     def test_core_taps_skipped(self, host, idle, fake_taps_root, canned_parsers):
         self._make_tap(fake_taps_root, 'homebrew', 'core', formulae=['git'])
         self._make_tap(fake_taps_root, 'homebrew', 'cask', casks=['firefox'])
