@@ -105,3 +105,44 @@ def test_application_refresh_cache_thread_reuses_backend(tmp_path, monkeypatch):
     app._refresh_cache_thread()
     assert len(refreshed) == 1
 
+
+
+@pytest.mark.parametrize('name', ['Brewfile', 'work.Brewfile'])
+def test_do_open_opens_brewfile_names_the_mime_type_claims(tmp_path, monkeypatch, name):
+    # data/org.tunaos.tavern-mime.xml claims both "Brewfile" and "*.Brewfile",
+    # so a file manager hands either one to Tavern through do_open.
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestOpen")
+    opened = []
+
+    class FakeWindow:
+        def open_brewfile(self, path):
+            opened.append(path)
+
+    monkeypatch.setattr(app, 'do_activate', lambda: None)
+    monkeypatch.setattr(TavernApplication, 'props', type('P', (), {'active_window': FakeWindow()})())
+    path = tmp_path / name
+    path.write_text('brew "wget"\n', encoding='utf-8')
+
+    app.do_open([Gio.File.new_for_path(str(path))], 1, '')
+
+    assert opened == [str(path)]
+
+
+def test_do_open_ignores_files_that_are_not_brewfiles(tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestOpenOther")
+    opened = []
+
+    class FakeWindow:
+        def open_brewfile(self, path):
+            opened.append(path)
+
+    monkeypatch.setattr(app, 'do_activate', lambda: None)
+    monkeypatch.setattr(TavernApplication, 'props', type('P', (), {'active_window': FakeWindow()})())
+    for name in ('notes.txt', 'MyBrewfile'):
+        path = tmp_path / name
+        path.write_text('', encoding='utf-8')
+        app.do_open([Gio.File.new_for_path(str(path))], 1, '')
+
+    assert opened == []

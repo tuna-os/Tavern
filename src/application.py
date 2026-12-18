@@ -16,6 +16,12 @@ from .logging_util import get_logger
 
 _ = gettext.gettext
 
+
+def _is_brewfile_name(name):
+    """True for the file names the text/x-brewfile MIME type claims."""
+    return name == 'Brewfile' or name.endswith('.Brewfile')
+
+
 _log = get_logger('application')
 
 
@@ -262,7 +268,7 @@ class TavernApplication(Adw.Application):
         win = self.props.active_window
         for gfile in files:
             path = gfile.get_path()
-            if path and path.endswith('.Brewfile'):
+            if path and _is_brewfile_name(os.path.basename(path)):
                 _log.info('Opening Brewfile: %s', path)
                 win.open_brewfile(path)
 
