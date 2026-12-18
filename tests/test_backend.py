@@ -248,6 +248,45 @@ class TestBrewBackend:
         emitted_map = dict(emitted[-1])
         assert emitted_map['codex']['pkg_type'] == 'cask'
 
+    def _run_check_outdated(self, backend, monkeypatch, data):
+        monkeypatch.setattr(
+            'tavern.backend.subprocess.run',
+            lambda *a, **kw: MockCompletedProcess(0, json.dumps(data)),
+        )
+        monkeypatch.setattr('tavern.backend.GLib.idle_add', lambda func, *a: func(*a))
+        emitted = []
+        backend.connect('outdated-changed', lambda _b, d: emitted.append(d))
+        backend._check_outdated()
+        return emitted
+
+    def test_check_outdated_skips_cask_flagged_pinned(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        data = {'formulae': [], 'casks': [
+            {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+             'current_version': '2.0', 'pinned': True, 'pinned_version': '1.0'},
+            {'name': 'other-cask', 'installed_versions': ['1'],
+             'current_version': '2', 'pinned': False},
+        ]}
+        emitted = self._run_check_outdated(backend, monkeypatch, data)
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
+        assert 'tavernprobe-cask' not in dict(emitted[-1])
+
+    def test_check_outdated_skips_cask_in_pinned_set(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._pinned = {'tavernprobe-cask'}
+        data = {'formulae': [], 'casks': [
+            {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+             'current_version': '2.0'},
+            {'name': 'other-cask', 'installed_versions': ['1'],
+             'current_version': '2'},
+        ]}
+        self._run_check_outdated(backend, monkeypatch, data)
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
+
 
 # ─── Brewfile parsing ────────────────────────────────────────────────────────
 
@@ -866,6 +905,32 @@ class TestBrewBackendExtensions:
         assert not backend.is_pinned('fd')
         assert 'ripgrep' not in backend._outdated_formulae
         assert 'fd' in backend._outdated_formulae
+
+    def test_load_pinned_filters_outdated_casks(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._outdated_formulae = {}
+        backend._outdated_casks = {
+            'tavernprobe-cask': {'installed': '1.0', 'latest': '2.0'},
+            'other-cask': {'installed': '1', 'latest': '2'},
+        }
+
+        class _R:
+            returncode = 0
+            stdout = 'tavernprobe-cask\n'
+            stderr = ''
+        monkeypatch.setattr('subprocess.run', lambda *a, **kw: _R())
+        monkeypatch.setattr('tavern.backend_state._brew_cmd', lambda args: ['brew'] + args)
+        monkeypatch.setattr(GLib, 'idle_add',
+                            lambda fn, *a, **kw: (fn(*a, **kw), False)[1])
+        emitted = []
+        backend.connect('outdated-changed', lambda _b, d: emitted.append(d))
+
+        backend._load_pinned()
+
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
+        assert 'tavernprobe-cask' not in dict(emitted[-1])
 
     def test_load_all_async_full_flow(self, tmp_path, monkeypatch):
         monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

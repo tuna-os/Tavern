@@ -99,7 +99,7 @@ class StateMixin:
                 # Parse casks
                 for item in data.get('casks', []):
                     name = item.get('name', '')
-                    if name:
+                    if name and name not in pinned and not item.get('pinned'):
                         outdated_c[name] = {
                             'pkg_type': 'cask',
                             'installed': item.get('installed_versions', [''])[0] if item.get('installed_versions') else '',
@@ -191,6 +191,9 @@ class StateMixin:
                 for name in list(self._outdated_formulae.keys()):
                     if name in pinned:
                         del self._outdated_formulae[name]
+                for name in list(self._outdated_casks.keys()):
+                    if name in pinned:
+                        del self._outdated_casks[name]
                 outdated_list = (
                     list(self._outdated_formulae.items())
                     + list(self._outdated_casks.items())
