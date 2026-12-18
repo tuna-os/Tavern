@@ -1,0 +1,1 @@
+Translate Tap feedback and package types, keep Doctor progress in Raw Output, and give package failures a banner with readable details. The Brewfile preview actions, Taps empty state, and scrollable install statistics are easier to use at narrow widths.

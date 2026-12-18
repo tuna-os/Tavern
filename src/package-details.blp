@@ -16,6 +16,13 @@ template $TavernPackageDetails: Adw.NavigationPage {
       styles ["osd"]
     }
 
+    [top]
+    Adw.Banner operation_error_banner {
+      use-markup: false;
+      button-label: _("Show Details");
+      button-clicked => $on_operation_error_details();
+    }
+
     content: Stack details_stack {
       transition-type: crossfade;
 
@@ -146,16 +153,6 @@ template $TavernPackageDetails: Adw.NavigationPage {
                   }
                 }
               }
-
-              /* Error label — only shown when an operation fails */
-              Label error_label {
-                xalign: 0.0;
-                wrap: true;
-                visible: false;
-                margin-top: 4;
-                styles ["caption", "error"]
-              }
-
 
               /* Screenshot (shown only when image is available) */
               Box font_preview_bin {

@@ -19,6 +19,7 @@ except Exception:
 from .logging_util import get_logger
 from .screenshot_lightbox import TavernScreenshotLightbox
 from .asset_loader import AssetLoaderController
+from .command_dialog import text_view
 from .external_links import open_web_link
 from .readme_renderer import ReadmeRenderer, is_external_link_allowed
 from .task_binding import PackageTaskBinder
@@ -60,7 +61,7 @@ class TavernPackageDetails(Adw.NavigationPage):
     installs_row = Gtk.Template.Child()
     installs_stack = Gtk.Template.Child()
     installs_label = Gtk.Template.Child()
-    error_label = Gtk.Template.Child()
+    operation_error_banner = Gtk.Template.Child()
     detail_progress_bar = Gtk.Template.Child()
     screenshot_bin = Gtk.Template.Child()
     screenshot_button = Gtk.Template.Child()
@@ -139,7 +140,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         self._readme_text = None
         
         self.detail_name.set_label(package.name)
-        self.detail_desc.set_label(package.description or 'No description available.')
+        self.detail_desc.set_label(package.description or _('No description available.'))
         _log.debug('Setting description: %s', package.description[:50] if package.description else 'None')
 
         if package.display_name and package.display_name != package.name:
@@ -151,13 +152,17 @@ class TavernPackageDetails(Adw.NavigationPage):
             self.detail_type_badge.add_css_class('font-badge')
             self._build_font_preview(package)
         else:
-            self.detail_type_badge.set_label(package.pkg_type)
             if package.pkg_type == 'cask':
+                self.detail_type_badge.set_label(_('cask'))
                 self.detail_type_badge.add_css_class('cask-badge')
+            elif package.pkg_type == 'flatpak':
+                self.detail_type_badge.set_label(_('flatpak'))
+            else:
+                self.detail_type_badge.set_label(_('formula'))
             self.font_preview_bin.set_visible(False)
 
         _log.debug('Setting version_label: %s', package.version or 'Unknown')
-        self.version_label.set_label(package.version or 'Unknown')
+        self.version_label.set_label(package.version or _('Unknown'))
 
         if package.license_:
             _log.debug('Setting license: %s', package.license_)
@@ -171,7 +176,7 @@ class TavernPackageDetails(Adw.NavigationPage):
             ids = ', '.join(package.advisory_ids[:3])
             detail = package.advisory_summary
             if ids:
-                detail = f'{detail} ({ids})'
+                detail = _('{summary} ({ids})').format(summary=detail, ids=ids)
             self.security_label.set_label(detail)
 
         if package.homepage:
@@ -211,8 +216,6 @@ class TavernPackageDetails(Adw.NavigationPage):
             self._backend.get_package_info_async(package, self._on_info_loaded)
             GLib.idle_add(self._load_related_packages)
 
-    _FONT_PANGRAM = 'The quick brown fox jumps over the lazy dog.'
-
     def _build_font_preview(self, package):
         """Render pangram samples in the cask's font family (issue #39).
 
@@ -227,12 +230,14 @@ class TavernPackageDetails(Adw.NavigationPage):
 
         if package.installed:
             esc_family = GLib.markup_escape_text(family)
+            # Translators: Use a pangram suited to the language for this font preview.
+            pangram = _('The quick brown fox jumps over the lazy dog.')
             samples = [
                 (family, 32),
                 ('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 15),
                 ('abcdefghijklmnopqrstuvwxyz 0123456789', 15),
-                (self._FONT_PANGRAM, 22),
-                (self._FONT_PANGRAM, 13),
+                (pangram, 22),
+                (pangram, 13),
             ]
             for text, size_pt in samples:
                 label = Gtk.Label(xalign=0.0, wrap=True, selectable=True)
@@ -243,7 +248,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         else:
             hint = Gtk.Label(
                 xalign=0.0, wrap=True,
-                label='Install this font to see a live preview.')
+                label=_('Install this font to see a live preview.'))
             hint.add_css_class('dim-label')
             self.font_preview_box.append(hint)
 
@@ -351,7 +356,8 @@ class TavernPackageDetails(Adw.NavigationPage):
                 self.pin_button.set_active(is_pinned)
                 self.pin_button.handler_unblock(self._pin_handler_id)
                 self.pin_button.set_tooltip_text(
-                    'Unpin (allow upgrades)' if is_pinned else 'Pin this version (prevent upgrades)'
+                    _('Unpin (allow upgrades)') if is_pinned
+                    else _('Pin this version (prevent upgrades)')
                 )
                 self.pin_button.set_sensitive(not busy)
 
@@ -505,11 +511,22 @@ class TavernPackageDetails(Adw.NavigationPage):
         if getattr(self._package, 'is_font', False):
             self._build_font_preview(self._package)
         if not success and task.error_detail:
-            self.error_label.set_label(task.error_detail)
-            self.error_label.set_visible(True)
+            self.operation_error_banner.set_title(task.error_detail)
+            self.operation_error_banner.set_revealed(True)
         else:
-            self.error_label.set_visible(False)
+            self.operation_error_banner.set_revealed(False)
         self.emit('package-changed', self._package)
+
+    @Gtk.Template.Callback()
+    def on_operation_error_details(self, banner):
+        # Banner titles are limited to a few lines. Keep the complete error
+        # readable and selectable without letting it expand the page header.
+        scroll, _view = text_view(banner.get_title())
+        dialog = Adw.AlertDialog(heading=_('Operation Failed'), extra_child=scroll)
+        dialog.add_response('close', _('Close'))
+        dialog.set_close_response('close')
+        dialog.set_default_response('close')
+        dialog.present(self)
 
     def _on_page_hidden(self, page):
         # 'hidden' fires both when covered by a push and when popped;

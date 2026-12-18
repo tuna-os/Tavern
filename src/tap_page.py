@@ -14,6 +14,7 @@ from .logging_util import get_logger
 
 _log = get_logger('tap_page')
 _ = gettext.gettext
+ngettext = gettext.ngettext
 
 # ── Avatar fetch helper ──────────────────────────────────────────────────────
 
@@ -137,12 +138,18 @@ class TavernTapPage(Adw.Bin):
     def _make_tap_row(self, tap_name, packages):
         n_formula = sum(1 for p in packages if p.pkg_type == 'formula')
         n_cask    = sum(1 for p in packages if p.pkg_type == 'cask')
-        parts = []
         if n_formula:
-            parts.append(f'{n_formula} formula{"e" if n_formula != 1 else ""}')
+            formulae = ngettext('{count} formula', '{count} formulae', n_formula).format(count=n_formula)
         if n_cask:
-            parts.append(f'{n_cask} cask{"s" if n_cask != 1 else ""}')
-        subtitle = ', '.join(parts) if parts else 'No packages'
+            casks = ngettext('{count} cask', '{count} casks', n_cask).format(count=n_cask)
+        if n_formula and n_cask:
+            subtitle = _('{formulae}, {casks}').format(formulae=formulae, casks=casks)
+        elif n_formula:
+            subtitle = formulae
+        elif n_cask:
+            subtitle = casks
+        else:
+            subtitle = _('No packages')
 
         row = Adw.ActionRow()
         row.set_title(tap_name)
@@ -235,15 +242,15 @@ class TavernTapPage(Adw.Bin):
 
         self.tap_name_label.set_label(tap_name)
         n = len(packages)
-        count_text = f'{n} package{"s" if n != 1 else ""}'
+        count_text = ngettext('{count} package', '{count} packages', n).format(count=n)
         if self._backend:
             meta = self._backend.get_tap_metadata(tap_name) or {}
             rev = meta.get('head_rev')
             date = meta.get('last_commit_date')
             if rev and date:
-                count_text = f'{count_text} • {rev} ({date[:10]})'
+                count_text = _('{count} • {revision} ({date})').format(count=count_text, revision=rev, date=date[:10])
             elif rev:
-                count_text = f'{count_text} • {rev}'
+                count_text = _('{count} • {revision}').format(count=count_text, revision=rev)
         self.tap_count_label.set_label(count_text)
 
         clear_flow(self.packages_flow)
@@ -276,11 +283,15 @@ class TavernTapPage(Adw.Bin):
         tap_name = self._selected_tap
 
         def _on_done(success, msg):
-            label = (f'Updated {tap_name}' if success
-                     else f'Failed to update {tap_name}: {msg.splitlines()[0] if msg else ""}'.strip())
+            if success:
+                label = _('Updated {tap}').format(tap=tap_name)
+            elif msg:
+                label = _('Failed to update {tap}: {error}').format(tap=tap_name, error=msg.split('\n', 1)[0])
+            else:
+                label = _('Failed to update {tap}').format(tap=tap_name)
             self.emit('tap-operation', label)
 
-        self.emit('tap-operation', f'Updating {tap_name}…')
+        self.emit('tap-operation', _('Updating {tap}…').format(tap=tap_name))
         self._backend.update_tap_async(tap_name, _on_done)
 
     # ── Add tap ──────────────────────────────────────────────────────────────
@@ -429,14 +440,14 @@ class TavernTapPage(Adw.Bin):
             return
         tap_name = get_name_fn()
         if not tap_name or '/' not in tap_name:
-            self.emit('tap-operation', 'Invalid tap name — use user/repo format')
+            self.emit('tap-operation', _('Invalid tap name — use user/repo format'))
             return
         self._run_tap(tap_name)
 
     def _run_tap(self, tap_name):
         self.add_tap_button.set_sensitive(False)
         self.add_tap_empty_button.set_sensitive(False)
-        self.emit('tap-operation', f'Checking trust for {tap_name}…')
+        self.emit('tap-operation', _('Checking trust for {tap}…').format(tap=tap_name))
 
         def trust_check_done(trusted):
             if trusted is None:
@@ -456,9 +467,9 @@ class TavernTapPage(Adw.Bin):
         dialog = Adw.AlertDialog()
         dialog.set_heading(_('Trust This Tap?'))
         dialog.set_body(
-            f'Homebrew requires explicit trust for third-party tap "{tap_name}" '
-            f'before its code can run.\n\n'
-            f'Only trust taps from sources you know and trust.'
+            _('Homebrew requires explicit trust for third-party tap "{tap}" '
+              'before its code can run.\n\n'
+              'Only trust taps from sources you know and trust.').format(tap=tap_name)
         )
         dialog.add_response('cancel', _('Cancel'))
         dialog.add_response('trust', _('Trust and Add'))
@@ -468,7 +479,7 @@ class TavernTapPage(Adw.Bin):
 
         def on_response(d, response):
             if response == 'trust':
-                self.emit('tap-operation', f'Trusting and adding {tap_name}…')
+                self.emit('tap-operation', _('Trusting and adding {tap}…').format(tap=tap_name))
                 def after_trust(success, msg):
                     if success:
                         self._do_tap(tap_name)
@@ -476,14 +487,14 @@ class TavernTapPage(Adw.Bin):
                         self._on_tap_done(tap_name, False, msg)
                 self._backend.trust_tap_async(tap_name, after_trust)
             else:
-                self._on_tap_done(tap_name, False, 'Tap not trusted — cancelled')
+                self._on_tap_done(tap_name, False, _('Tap not trusted — cancelled'))
 
         dialog.connect('response', on_response)
         dialog.present(self.get_root())
 
     def _do_tap(self, tap_name):
         """Execute the actual brew tap command."""
-        self.emit('tap-operation', f'Adding tap {tap_name}…')
+        self.emit('tap-operation', _('Adding tap {tap}…').format(tap=tap_name))
 
         def on_done(success, msg):
             self._on_tap_done(tap_name, success, msg)
@@ -494,10 +505,11 @@ class TavernTapPage(Adw.Bin):
         self.add_tap_button.set_sensitive(True)
         self.add_tap_empty_button.set_sensitive(True)
         if success:
-            self.emit('tap-operation', f'Added tap {tap_name}')
+            self.emit('tap-operation', _('Added tap {tap}').format(tap=tap_name))
+        elif msg:
+            self.emit('tap-operation', _('Failed to add tap: {error}').format(error=msg.split('\n', 1)[0]))
         else:
-            short = msg.split('\n')[0] if msg else 'Failed'
-            self.emit('tap-operation', f'Failed to add tap: {short}')
+            self.emit('tap-operation', _('Failed to add tap'))
 
     # ── Remove tap ───────────────────────────────────────────────────────────
 
@@ -517,8 +529,8 @@ class TavernTapPage(Adw.Bin):
         dialog = Adw.AlertDialog()
         dialog.set_heading(_('Remove Tap'))
         dialog.set_body(
-            f'Remove tap "{tap_name}"?\n\n'
-            'Packages from this tap will no longer be available to install.'
+            _('Remove tap "{tap}"?\n\n'
+              'Packages from this tap will no longer be available to install.').format(tap=tap_name)
         )
         dialog.add_response('cancel', _('Cancel'))
 
@@ -535,13 +547,14 @@ class TavernTapPage(Adw.Bin):
     def _on_remove_tap_response(self, dialog, response, tap_name):
         if response == 'untrust':
             self.remove_tap_button.set_sensitive(False)
-            self.emit('tap-operation', f'Removing trust for {tap_name}…')
+            self.emit('tap-operation', _('Removing trust for {tap}…').format(tap=tap_name))
             def on_done(success, msg):
                 if success:
-                    self.emit('tap-operation', f'Removed trust for {tap_name}')
+                    self.emit('tap-operation', _('Removed trust for {tap}').format(tap=tap_name))
+                elif msg:
+                    self.emit('tap-operation', _('Failed to untrust: {error}').format(error=msg.split('\n', 1)[0]))
                 else:
-                    short = msg.split('\n')[0] if msg else 'Failed'
-                    self.emit('tap-operation', f'Failed to untrust: {short}')
+                    self.emit('tap-operation', _('Failed to untrust'))
                 self.remove_tap_button.set_sensitive(bool(self._selected_tap))
             self._backend.untrust_tap_async(tap_name, on_done)
         elif response != 'remove':
@@ -551,14 +564,16 @@ class TavernTapPage(Adw.Bin):
 
     def _run_untap(self, tap_name):
         self.remove_tap_button.set_sensitive(False)
-        self.emit('tap-operation', f'Removing tap {tap_name}…')
+        self.emit('tap-operation', _('Removing tap {tap}…').format(tap=tap_name))
 
         def on_done(success, msg):
             if success:
-                self.emit('tap-operation', f'Removed tap {tap_name}')
+                self.emit('tap-operation', _('Removed tap {tap}').format(tap=tap_name))
             else:
-                short = msg.split('\n')[0] if msg else 'Failed'
-                self.emit('tap-operation', f'Failed to remove tap: {short}')
+                if msg:
+                    self.emit('tap-operation', _('Failed to remove tap: {error}').format(error=msg.split('\n', 1)[0]))
+                else:
+                    self.emit('tap-operation', _('Failed to remove tap'))
                 self.remove_tap_button.set_sensitive(bool(self._selected_tap))
 
         self._backend.untap_async(tap_name, on_done)
