@@ -248,6 +248,56 @@ class TestBrewBackend:
         emitted_map = dict(emitted[-1])
         assert emitted_map['codex']['pkg_type'] == 'cask'
 
+    def _check_outdated_with(self, tmp_path, monkeypatch, outdated_json, pinned=()):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._pinned = set(pinned)
+        monkeypatch.setattr(
+            'tavern.backend.subprocess.run',
+            lambda *args, **kwargs: MockCompletedProcess(0, json.dumps(outdated_json))
+        )
+        monkeypatch.setattr('tavern.backend.GLib.idle_add', lambda func, *args: func(*args))
+        emitted = []
+        backend.connect('outdated-changed', lambda _backend, data: emitted.append(data))
+        backend._check_outdated()
+        return backend, dict(emitted[-1])
+
+    def test_check_outdated_skips_casks_homebrew_reports_pinned(self, tmp_path, monkeypatch):
+        # `brew outdated --json=v2` from Homebrew 7.0.21 for a cask pinned
+        # with `brew pin --cask`, next to one that is not pinned.
+        outdated_json = {
+            'formulae': [],
+            'casks': [
+                {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+                 'current_version': '2.0', 'pinned': True, 'pinned_version': '1.0'},
+                {'name': 'codex', 'installed_versions': ['1.0.0'],
+                 'current_version': '1.1.0', 'pinned': False, 'pinned_version': None},
+            ],
+        }
+
+        backend, emitted = self._check_outdated_with(tmp_path, monkeypatch, outdated_json)
+
+        assert set(backend._outdated_casks) == {'codex'}
+        assert set(emitted) == {'codex'}
+
+    def test_check_outdated_skips_casks_in_the_pinned_set(self, tmp_path, monkeypatch):
+        # `brew list --pinned` lists pinned casks with the formulae.
+        outdated_json = {
+            'formulae': [],
+            'casks': [
+                {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+                 'current_version': '2.0'},
+                {'name': 'codex', 'installed_versions': ['1.0.0'],
+                 'current_version': '1.1.0'},
+            ],
+        }
+
+        backend, emitted = self._check_outdated_with(
+            tmp_path, monkeypatch, outdated_json, pinned={'tavernprobe-cask'})
+
+        assert set(backend._outdated_casks) == {'codex'}
+        assert set(emitted) == {'codex'}
+
 
 # ─── Brewfile parsing ────────────────────────────────────────────────────────
 
@@ -866,6 +916,33 @@ class TestBrewBackendExtensions:
         assert not backend.is_pinned('fd')
         assert 'ripgrep' not in backend._outdated_formulae
         assert 'fd' in backend._outdated_formulae
+
+    def test_load_pinned_filters_outdated_casks(self, tmp_path, monkeypatch):
+        """Pinning a cask in Tavern drops it from Updates on the next _load_pinned."""
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._outdated_formulae = {}
+        backend._outdated_casks = {
+            'tavernprobe-cask': {'pkg_type': 'cask', 'installed': '1.0', 'latest': '2.0'},
+            'codex': {'pkg_type': 'cask', 'installed': '1.0.0', 'latest': '1.1.0'},
+        }
+
+        class _R:
+            returncode = 0
+            stdout = 'tavernprobe-cask\n'   # `brew list --pinned`, Homebrew 7.0.21
+            stderr = ''
+        monkeypatch.setattr('subprocess.run', lambda *a, **kw: _R())
+        monkeypatch.setattr('tavern.backend_state._brew_cmd', lambda args: ['brew'] + args)
+        monkeypatch.setattr(GLib, 'idle_add',
+                            lambda fn, *a, **kw: (fn(*a, **kw), False)[1])
+        emitted = []
+        backend.connect('outdated-changed', lambda _backend, data: emitted.append(data))
+
+        backend._load_pinned()
+
+        assert backend.is_pinned('tavernprobe-cask')
+        assert set(backend._outdated_casks) == {'codex'}
+        assert set(dict(emitted[-1])) == {'codex'}
 
     def test_load_all_async_full_flow(self, tmp_path, monkeypatch):
         monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

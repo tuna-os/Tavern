@@ -86,10 +86,12 @@ class StateMixin:
                             'latest': item.get('current_version', ''),
                         }
 
-                # Parse casks
+                # Parse casks. Homebrew 7 pins casks too (`brew pin --cask`):
+                # `brew outdated` marks them `pinned` and `brew list --pinned`
+                # lists them, so skip them like pinned formulae.
                 for item in data.get('casks', []):
                     name = item.get('name', '')
-                    if name:
+                    if name and name not in pinned and not item.get('pinned'):
                         outdated_c[name] = {
                             'pkg_type': 'cask',
                             'installed': item.get('installed_versions', [''])[0] if item.get('installed_versions') else '',
@@ -178,9 +180,10 @@ class StateMixin:
             # Strip pinned packages from the outdated emission so the
             # Updates card doesn't keep nagging.
             with self._outdated_lock:
-                for name in list(self._outdated_formulae.keys()):
-                    if name in pinned:
-                        del self._outdated_formulae[name]
+                for outdated in (self._outdated_formulae, self._outdated_casks):
+                    for name in list(outdated.keys()):
+                        if name in pinned:
+                            del outdated[name]
                 outdated_list = (
                     list(self._outdated_formulae.items())
                     + list(self._outdated_casks.items())
