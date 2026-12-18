@@ -192,6 +192,10 @@ class TavernApplication(Adw.Application):
             self._tap_to_open = tap_name
 
         if brewfile_path:
+            brewfile_path = os.path.expanduser(brewfile_path)
+            cwd = command_line.get_cwd() if command_line else None
+            if cwd and not os.path.isabs(brewfile_path):
+                brewfile_path = os.path.join(cwd, brewfile_path)
             _log.info('Opening Brewfile from command-line: %s', brewfile_path)
             self._brewfile_to_open = brewfile_path
 
@@ -262,7 +266,8 @@ class TavernApplication(Adw.Application):
         win = self.props.active_window
         for gfile in files:
             path = gfile.get_path()
-            if path and path.endswith('.Brewfile'):
+            if path and (os.path.basename(path) == 'Brewfile'
+                         or path.endswith('.Brewfile')):
                 _log.info('Opening Brewfile: %s', path)
                 win.open_brewfile(path)
 
