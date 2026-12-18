@@ -57,22 +57,30 @@ class CacheManager:
         with tempfile.NamedTemporaryFile(
             mode='w', encoding='utf-8', dir=target.parent, delete=False
         ) as handle:
-            json.dump(data, handle, separators=(',', ':'))
-            handle.flush()
-            os.fsync(handle.fileno())
             temp_path = Path(handle.name)
-        os.replace(temp_path, target)
+            try:
+                json.dump(data, handle, separators=(',', ':'))
+                handle.flush()
+                os.fsync(handle.fileno())
+            except BaseException:
+                _discard_temp(handle, temp_path)
+                raise
+        _replace_or_discard(temp_path, target)
         self.enforce_quota(protected={target, self.root / 'CACHE_VERSION'})
 
     def atomic_write_bytes(self, path, data):
         target = self._safe_path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='wb', dir=target.parent, delete=False) as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
             temp_path = Path(handle.name)
-        os.replace(temp_path, target)
+            try:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            except BaseException:
+                _discard_temp(handle, temp_path)
+                raise
+        _replace_or_discard(temp_path, target)
         self.enforce_quota(protected={target, self.root / 'CACHE_VERSION'})
 
     def read_json(self, path, max_age, *, now=None):
@@ -158,3 +166,18 @@ def cache_manager_for(owner):
         manager = CacheManager(root)
         owner._cache_manager = manager
     return manager
+
+
+def _discard_temp(handle, temp_path):
+    """Close and remove a temporary file whose write failed."""
+    handle.close()
+    temp_path.unlink(missing_ok=True)
+
+
+def _replace_or_discard(temp_path, target):
+    """Rename a written temporary file over ``target``; remove it on failure."""
+    try:
+        os.replace(temp_path, target)
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
