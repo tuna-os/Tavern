@@ -227,3 +227,44 @@ def test_clear_is_a_no_op_when_the_root_is_gone(tmp_path):
     shutil.rmtree(root)
     cache.clear()
     assert not root.exists()
+
+
+def test_failed_json_write_leaves_no_temporary_file(tmp_path):
+    manager = CacheManager(tmp_path)
+    path = tmp_path / 'catalog.json'
+    manager.atomic_write_json(path, {'packages': ['git']})
+    before = sorted(p.name for p in tmp_path.iterdir())
+
+    with pytest.raises(TypeError):
+        manager.atomic_write_json(path, {'packages': [object()]})
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert json.loads(path.read_text()) == {'packages': ['git']}
+
+
+def test_failed_bytes_write_leaves_no_temporary_file(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    before = sorted(p.name for p in tmp_path.iterdir())
+
+    def full_disk(fd):
+        raise OSError(28, 'No space left on device')
+
+    monkeypatch.setattr(os, 'fsync', full_disk)
+    with pytest.raises(OSError):
+        manager.atomic_write_bytes(tmp_path / 'icon.png', b'png')
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+def test_failed_rename_leaves_no_temporary_file(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    before = sorted(p.name for p in tmp_path.iterdir())
+
+    def refuse(src, dst):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr(os, 'replace', refuse)
+    with pytest.raises(PermissionError):
+        manager.atomic_write_json(tmp_path / 'catalog.json', {'packages': []})
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
