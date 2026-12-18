@@ -415,6 +415,68 @@ class TestLoadTapPackages:
         assert args[0] == {}  # no tap packages
         assert args[1] == []  # no non-core taps
 
+    # Homebrew's Tap#formula_dir is the first of Formula/, HomebrewFormula/
+    # and the tap root that exists. It reads Formula/ and HomebrewFormula/
+    # recursively (sharded taps such as Formula/a/abc.rb), the root only at
+    # its top level, and Casks/ recursively.
+
+    @staticmethod
+    def _write(path, text=''):
+        # str: the fake_taps_root patch of os.path.isdir expects strings.
+        os.makedirs(str(path.parent), exist_ok=True)
+        path.write_text(text)
+
+    def _names(self, idle, host, tap):
+        tap_packages = self._last_scan(idle, host)[0]
+        return sorted((p.pkg_type, p.name) for p in tap_packages.get(tap, []))
+
+    def test_sharded_formulae_and_casks_are_found(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'user' / 'homebrew-shard'
+        self._write(tap / 'Formula' / 'a' / 'alpha.rb')
+        self._write(tap / 'Formula' / 'b' / 'beta.rb')
+        self._write(tap / 'Formula' / 'top.rb')
+        self._write(tap / 'Casks' / 'g' / 'gamma.rb')
+
+        assert self._names(idle, host, 'user/shard') == [
+            ('cask', 'gamma'),
+            ('formula', 'alpha'), ('formula', 'beta'), ('formula', 'top'),
+        ]
+
+    def test_homebrewformula_directory_is_read(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'user' / 'homebrew-hf'
+        self._write(tap / 'HomebrewFormula' / 'alpha.rb')
+        self._write(tap / 'HomebrewFormula' / 'b' / 'beta.rb')
+
+        assert self._names(idle, host, 'user/hf') == [('formula', 'alpha'), ('formula', 'beta')]
+
+    def test_formulae_at_the_tap_root_are_read(self, host, idle, fake_taps_root, canned_parsers):
+        # charmbracelet/homebrew-tap and teamookla/homebrew-speedtest keep
+        # their formulae at the repository root.
+        tap = fake_taps_root / 'user' / 'homebrew-root'
+        self._write(tap / 'alpha.rb')
+        self._write(tap / 'beta.rb')
+        self._write(tap / 'cmd' / 'brew-tool.rb')    # external command, not a formula
+        self._write(tap / 'Casks' / 'gamma.rb')
+
+        assert self._names(idle, host, 'user/root') == [
+            ('cask', 'gamma'), ('formula', 'alpha'), ('formula', 'beta'),
+        ]
+
+    def test_root_files_are_ignored_when_formula_directory_exists(
+            self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'user' / 'homebrew-both'
+        self._write(tap / 'Formula' / 'alpha.rb')
+        self._write(tap / 'stray.rb')
+
+        assert self._names(idle, host, 'user/both') == [('formula', 'alpha')]
+
+    def test_hidden_directories_are_not_scanned(self, host, idle, fake_taps_root, canned_parsers):
+        tap = fake_taps_root / 'user' / 'homebrew-hidden'
+        self._write(tap / 'Formula' / 'alpha.rb')
+        self._write(tap / 'Formula' / '.cache' / 'ghost.rb')
+
+        assert self._names(idle, host, 'user/hidden') == [('formula', 'alpha')]
+
 
 # ─── tap scan result application ──────────────────────────────────────────────
 

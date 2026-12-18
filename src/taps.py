@@ -52,6 +52,46 @@ def _read_trusted_taps(timeout):
     return None
 
 
+def _rb_files(directory, recursive):
+    """``(name, path)`` for each ``.rb`` file in ``directory``, sorted by path.
+
+    With ``recursive``, subdirectories are read too, the way Homebrew globs
+    ``**/*.rb`` for sharded taps (``Formula/a/abc.rb``). Hidden entries are
+    skipped, as Ruby's glob does.
+    """
+    found = []
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError as e:
+        _log.debug('Cannot list %s: %s', directory, e)
+        return found
+    for entry in entries:
+        if entry.startswith('.'):
+            continue
+        path = os.path.join(directory, entry)
+        if os.path.isdir(path):
+            if recursive:
+                found.extend(_rb_files(path, recursive))
+        elif entry.endswith('.rb'):
+            found.append((entry[:-3], path))
+    return found
+
+
+def _tap_formula_files(tap_path):
+    """Formula files of a tap, found where Homebrew's ``Tap#formula_files`` looks.
+
+    The formula directory is the first of ``Formula/``, ``HomebrewFormula/``
+    and the tap root that exists. ``Formula/`` and ``HomebrewFormula/`` are
+    read recursively; the root only at its top level, so ``cmd/`` and
+    ``Casks/`` are not taken for formulae.
+    """
+    for name in ('Formula', 'HomebrewFormula'):
+        directory = os.path.join(tap_path, name)
+        if os.path.isdir(directory):
+            return _rb_files(directory, recursive=True)
+    return _rb_files(tap_path, recursive=False)
+
+
 class TapsMixin:
     """Tap-related behavior mixed into BrewBackend."""
 
@@ -136,36 +176,28 @@ class TapsMixin:
             tap_pkgs = []
 
             # ── Formulae ─────────────────────────────────────────────────────
-            formula_dir = os.path.join(tap_path, 'Formula')
-            if os.path.isdir(formula_dir):
-                for fname in os.listdir(formula_dir):
-                    if not fname.endswith('.rb'):
-                        continue
-                    pkg_name = fname[:-3]  # strip .rb
-                    if pkg_name in existing_formula_names:
-                        continue
-                    data = self._minimal_formula_data_from_rb(
-                        os.path.join(formula_dir, fname), tap_name, pkg_name
-                    )
-                    if data:
-                        data.setdefault('tap', tap_name)
-                        pkg = Package(data, 'formula', self._installed_formulae)
-                        new_formulae.append(pkg)
-                        existing_formula_names.add(pkg_name)
-                        tap_pkgs.append(pkg)
+            for pkg_name, rb_path in _tap_formula_files(tap_path):
+                if pkg_name in existing_formula_names:
+                    continue
+                data = self._minimal_formula_data_from_rb(
+                    rb_path, tap_name, pkg_name
+                )
+                if data:
+                    data.setdefault('tap', tap_name)
+                    pkg = Package(data, 'formula', self._installed_formulae)
+                    new_formulae.append(pkg)
+                    existing_formula_names.add(pkg_name)
+                    tap_pkgs.append(pkg)
 
             # ── Casks ─────────────────────────────────────────────────────────
             for cask_dir_name in ('Casks', 'cask'):
                 cask_dir = os.path.join(tap_path, cask_dir_name)
                 if os.path.isdir(cask_dir):
-                    for fname in os.listdir(cask_dir):
-                        if not fname.endswith('.rb'):
-                            continue
-                        pkg_name = fname[:-3]
+                    for pkg_name, rb_path in _rb_files(cask_dir, recursive=True):
                         if pkg_name in existing_cask_names:
                             continue
                         data = self._minimal_cask_data_from_rb(
-                            os.path.join(cask_dir, fname), tap_name, pkg_name
+                            rb_path, tap_name, pkg_name
                         )
                         if data:
                             if is_linux and 'macos' in data.get('depends_on', {}):

@@ -1,0 +1,1 @@
+Formulae and casks from taps that keep them in subfolders (`Formula/a/abc.rb`, `Casks/a/abc.rb`), in `HomebrewFormula/`, or at the top of the repository now appear in Tavern. Tavern now looks for them in the same places as Homebrew. Before, it read only the top level of `Formula/` and `Casks/`, so taps such as charmbracelet/tap showed no packages.
