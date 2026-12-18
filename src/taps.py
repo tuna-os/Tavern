@@ -64,6 +64,7 @@ class TapsMixin:
         brew_repo_candidates = [
             '/home/linuxbrew/.linuxbrew/Homebrew',
             '/var/home/linuxbrew/.linuxbrew/Homebrew',
+            os.path.expanduser('~/.linuxbrew/Homebrew'),
             '/opt/homebrew',
             '/usr/local/Homebrew'
         ]
