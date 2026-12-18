@@ -146,3 +146,48 @@ def test_do_open_ignores_files_that_are_not_brewfiles(tmp_path, monkeypatch):
         app.do_open([Gio.File.new_for_path(str(path))], 1, '')
 
     assert opened == []
+
+
+class _RemoteCommandLine:
+    """A Gio.ApplicationCommandLine from a second `tavern` process."""
+
+    def __init__(self, args, cwd):
+        self._args = args
+        self._cwd = cwd
+
+    def get_arguments(self):
+        return list(self._args)
+
+    def get_cwd(self):
+        return self._cwd
+
+
+@pytest.mark.parametrize('args', [
+    ['tavern', '--brewfile', 'Brewfile'],
+    ['tavern', '-b', 'Brewfile'],
+    ['tavern', '--brewfile=Brewfile'],
+])
+def test_command_line_brewfile_is_relative_to_the_callers_directory(tmp_path, monkeypatch, args):
+    # When Tavern is already running, the primary instance handles the second
+    # process's command line. Its own working directory is not the caller's.
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestCwd")
+    monkeypatch.setattr(app, 'activate', lambda: None)
+    caller_dir = tmp_path / 'project'
+    caller_dir.mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    app.do_command_line(_RemoteCommandLine(args, str(caller_dir)))
+
+    assert app._brewfile_to_open == str(caller_dir / 'Brewfile')
+
+
+def test_command_line_absolute_brewfile_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestCwdAbs")
+    monkeypatch.setattr(app, 'activate', lambda: None)
+    path = str(tmp_path / 'elsewhere' / 'work.Brewfile')
+
+    app.do_command_line(_RemoteCommandLine(['tavern', '--brewfile', path], '/nonexistent'))
+
+    assert app._brewfile_to_open == path

@@ -198,6 +198,11 @@ class TavernApplication(Adw.Application):
             self._tap_to_open = tap_name
 
         if brewfile_path:
+            # A second `tavern` process forwards its command line to the
+            # running instance, whose working directory is not the caller's.
+            cwd = command_line.get_cwd() if command_line else None
+            if cwd:
+                brewfile_path = os.path.join(cwd, brewfile_path)
             _log.info('Opening Brewfile from command-line: %s', brewfile_path)
             self._brewfile_to_open = brewfile_path
 

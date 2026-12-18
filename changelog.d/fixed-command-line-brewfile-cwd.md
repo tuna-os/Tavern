@@ -1,0 +1,1 @@
+`tavern --brewfile PATH` with a relative path now opens the file relative to the directory you ran it from, also when Tavern is already running. Before, the running instance resolved it against its own working directory.
