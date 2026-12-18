@@ -11,6 +11,21 @@ from gi.repository import GLib, GObject
 from tavern.backend import Package, BrewBackend, _brew_cmd, _is_flatpak, _find_brew, _ico_to_png
 
 
+def _iterate_until(done, timeout=10.0):
+    """Run the real default main context until done() is true or timeout.
+
+    Returns as soon as done() holds; callers assert on the outcome, so a
+    callback that never arrives still fails the test.
+    """
+    import time
+    ctx = GLib.MainContext.default()
+    deadline = time.monotonic() + timeout
+    while not done() and time.monotonic() < deadline:
+        ctx.iteration(False)
+        time.sleep(0.005)
+    return done()
+
+
 class MockCompletedProcess:
     def __init__(self, returncode, stdout, stderr=''):
         self.returncode = returncode
@@ -569,11 +584,7 @@ class TestBrewBackendExtensions:
         backend.fetch_popular_taps_async(cb)
         
         # Yield to GLib main loop to process callback
-        import time
-        start = time.time()
-        while not callback_called and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(callback_called))
             
         assert len(callback_called) == 1
         assert callback_called[0] == cached_taps
@@ -597,11 +608,7 @@ class TestBrewBackendExtensions:
             
         backend.tap_async("custom/tap", cb)
         
-        import time
-        start = time.time()
-        while not callback_args and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(callback_args))
             
         assert len(callback_args) == 1
         assert callback_args[0][0] is True
@@ -698,11 +705,7 @@ class TestBrewBackendExtensions:
         results = []
         backend.update_tap_async('foo/bar', lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results and results[0][0] is True
         assert any(c[:3] == ['git', '-C', str(tap_path)] and 'pull' in c
@@ -722,11 +725,7 @@ class TestBrewBackendExtensions:
         backend.update_tap_async('nope/missing',
                                  lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results == [(False, 'Tap nope/missing not installed')]
 
@@ -803,11 +802,7 @@ class TestBrewBackendExtensions:
         backend.pin_async(pkg, lambda ok, msg: results.append(('pin', ok)))
         backend.unpin_async(pkg, lambda ok, msg: results.append(('unpin', ok)))
 
-        import time
-        start = time.time()
-        while len(results) < 2 and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: len(results) >= 2)
 
         # pin_async/unpin_async run on separate daemon threads and fire their
         # callbacks via GLib.idle_add — completion order is not guaranteed by
@@ -830,11 +825,7 @@ class TestBrewBackendExtensions:
         results = []
         backend.pin_async(flatpak_pkg, lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results == [(False, 'Pinning only applies to formulae and casks')]
         assert called == []  # subprocess.run should not have been invoked
