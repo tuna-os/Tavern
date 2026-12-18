@@ -13,8 +13,6 @@ surfaced as a warning, does not fail).
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from loader import load_module
 
@@ -39,11 +37,11 @@ def test_evaluate_parity_passes_when_all_channels_present():
 def test_evaluate_parity_fails_lists_missing_canonically():
     present = all_present()
     present["homebrew_cask"] = ABSENT
-    present["flatpak_oci"] = ABSENT
+    present["appimage"] = ABSENT
     ok, missing, unknown = check_release_parity.evaluate_parity("0.1.64", present)
     assert ok is False
     # Missing channels are reported in canonical order, not insertion order.
-    assert missing == ["homebrew_cask", "flatpak_oci"]
+    assert missing == ["appimage", "homebrew_cask"]
     assert unknown == []
 
 
@@ -57,20 +55,20 @@ def test_evaluate_parity_reports_single_missing_channel():
 
 def test_unknown_channel_does_not_fail_gate():
     present = all_present()
-    present["flatpak_oci"] = UNKNOWN
+    present["homebrew_cask"] = UNKNOWN
     ok, missing, unknown = check_release_parity.evaluate_parity("0.1.64", present)
     assert ok is True
     assert missing == []
-    assert unknown == ["flatpak_oci"]
+    assert unknown == ["homebrew_cask"]
 
 
 def test_unknown_channels_reported_separately():
     present = all_present()
+    present["appimage"] = UNKNOWN
     present["homebrew_cask"] = UNKNOWN
-    present["flatpak_oci"] = UNKNOWN
     ok, missing, unknown = check_release_parity.evaluate_parity("0.1.64", present)
     assert ok is True
-    assert unknown == ["homebrew_cask", "flatpak_oci"]
+    assert unknown == ["appimage", "homebrew_cask"]
 
 
 def _patch_collect(monkeypatch, present):
@@ -88,24 +86,24 @@ def test_main_reports_ok_and_exits_zero(monkeypatch, capsys):
 
 def test_main_fails_and_exits_nonzero(monkeypatch, capsys):
     present = all_present()
-    present["flatpak_oci"] = ABSENT
+    present["homebrew_cask"] = ABSENT
     _patch_collect(monkeypatch, present)
     code = check_release_parity.main(["--tag", "v0.1.64"])
     assert code == 1
     captured = capsys.readouterr()
     assert "Release parity FAILED for 0.1.64" in captured.err
-    assert "flatpak_oci" in captured.err
+    assert "homebrew_cask" in captured.err
 
 
 def test_main_warns_on_unknown_channel_but_passes(monkeypatch, capsys):
     present = all_present()
-    present["flatpak_oci"] = UNKNOWN
+    present["homebrew_cask"] = UNKNOWN
     _patch_collect(monkeypatch, present)
     code = check_release_parity.main(["--version", "0.1.64"])
     assert code == 0
     captured = capsys.readouterr()
     assert "warning" in captured.err
-    assert "flatpak_oci" in captured.err
+    assert "homebrew_cask" in captured.err
 
 
 def test_main_strips_v_from_tag(monkeypatch, capsys):
@@ -132,7 +130,6 @@ def test_collect_reads_github_assets_and_tap(monkeypatch):
         lambda tag: set(check_release_parity.RELEASE_ASSETS),
     )
     monkeypatch.setattr(check_release_parity, "cask_version", lambda: "0.1.64")
-    monkeypatch.setattr(check_release_parity, "flatpak_oci_tags", lambda: ["latest", "v0.1.64"])
 
     present = check_release_parity.collect("v0.1.64", "0.1.64")
     assert present["github_release"] is PRESENT
@@ -140,7 +137,6 @@ def test_collect_reads_github_assets_and_tap(monkeypatch):
     assert present["flatpak"] is PRESENT
     assert present["macos"] is PRESENT
     assert present["homebrew_cask"] is PRESENT
-    assert present["flatpak_oci"] is PRESENT
 
 
 def test_collect_fails_homebrew_when_cask_version_mismatched(monkeypatch):
@@ -151,13 +147,29 @@ def test_collect_fails_homebrew_when_cask_version_mismatched(monkeypatch):
         lambda tag: set(check_release_parity.RELEASE_ASSETS),
     )
     monkeypatch.setattr(check_release_parity, "cask_version", lambda: "0.1.63")
-    monkeypatch.setattr(check_release_parity, "flatpak_oci_tags", lambda: ["v0.1.64"])
 
     present = check_release_parity.collect("v0.1.64", "0.1.64")
     assert present["homebrew_cask"] is ABSENT
 
 
-def test_collect_reports_oci_unknown_when_query_errors(monkeypatch):
+def test_collect_reports_cask_unknown_when_tap_unreadable(monkeypatch):
+    monkeypatch.setattr(check_release_parity, "release_exists", lambda tag: True)
+    monkeypatch.setattr(
+        check_release_parity,
+        "release_asset_names",
+        lambda tag: set(check_release_parity.RELEASE_ASSETS),
+    )
+    monkeypatch.setattr(check_release_parity, "cask_version", lambda: None)
+
+    present = check_release_parity.collect("v0.1.64", "0.1.64")
+    assert present["homebrew_cask"] is UNKNOWN
+
+
+def test_flatpak_oci_is_not_a_release_channel(monkeypatch):
+    # #431 stopped publishing versioned tags to ghcr.io, so the gate must not
+    # require them (#436): it would fail every release after the 20 minute wait.
+    assert "flatpak_oci" not in check_release_parity.REQUIRED_CHANNELS
+
     monkeypatch.setattr(check_release_parity, "release_exists", lambda tag: True)
     monkeypatch.setattr(
         check_release_parity,
@@ -165,19 +177,8 @@ def test_collect_reports_oci_unknown_when_query_errors(monkeypatch):
         lambda tag: set(check_release_parity.RELEASE_ASSETS),
     )
     monkeypatch.setattr(check_release_parity, "cask_version", lambda: "0.1.64")
-    monkeypatch.setattr(check_release_parity, "flatpak_oci_tags", lambda: None)
 
     present = check_release_parity.collect("v0.1.64", "0.1.64")
-    assert present["flatpak_oci"] is UNKNOWN
-
-
-@pytest.mark.parametrize(
-    "tags, expected",
-    [
-        (["latest", "latest-x86_64", "v0.1.64-x86_64"], True),
-        (["0.1.64"], True),
-        (["latest", "v0.1.63-x86_64", "v0.1.640-x86_64"], False),
-    ],
-)
-def test_oci_matches_per_arch_release_tags(tags, expected):
-    assert check_release_parity._oci_has_release(tags, "v0.1.64", "0.1.64") is expected
+    assert set(present) == set(check_release_parity.REQUIRED_CHANNELS)
+    ok, missing, unknown = check_release_parity.evaluate_parity("0.1.64", present)
+    assert (ok, missing, unknown) == (True, [], [])
