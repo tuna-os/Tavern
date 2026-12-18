@@ -52,6 +52,12 @@ class TestFindBrew:
         monkeypatch.setattr(os, "access", lambda p, m: p == '/home/linuxbrew/.linuxbrew/bin/brew')
         assert be._find_brew() == '/home/linuxbrew/.linuxbrew/bin/brew'
 
+    def test_home_linuxbrew_candidate_used(self, monkeypatch):
+        want = os.path.expanduser('~/.linuxbrew/bin/brew')
+        monkeypatch.setattr(os.path, 'isfile', lambda p: p == want)
+        monkeypatch.setattr(os, "access", lambda p, m: p == want)
+        assert be._find_brew() == want
+
     def test_second_candidate_used_when_first_missing(self, monkeypatch):
         def isfile(p):
             return p == '/opt/homebrew/bin/brew'
