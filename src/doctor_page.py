@@ -4,7 +4,7 @@
 import gettext
 import threading
 
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 from .doctor import DoctorService, run_doctor, severity_groups, select_after_reload
 from .external_links import web_link_button
@@ -18,6 +18,7 @@ class TavernDoctorPage(Adw.Bin):
 
     run_button = Gtk.Template.Child()
     copy_button = Gtk.Template.Child()
+    save_button = Gtk.Template.Child()
     spinner = Gtk.Template.Child()
     status_label = Gtk.Template.Child()
     error_label = Gtk.Template.Child()
@@ -51,6 +52,7 @@ class TavernDoctorPage(Adw.Bin):
         self._refresh_pending = False
         self.run_button.connect('clicked', lambda _button: self.refresh(force=True))
         self.copy_button.connect('clicked', self._copy_output)
+        self.save_button.connect('clicked', self._save_output)
         self.config_button.connect('clicked', self._show_config)
         self.connect('map', lambda _page: self.refresh())
         self.findings_list.connect('row-selected', self._on_row_selected)
@@ -130,6 +132,7 @@ class TavernDoctorPage(Adw.Bin):
         self.raw_view.get_buffer().set_text(report.raw_output)
         self.raw_expander.set_visible(True)
         self.copy_button.set_sensitive(bool(report.raw_output))
+        self.save_button.set_sensitive(bool(report.raw_output))
         self._update_fix_all_banner(report)
         self._build_list(report)
         return False
@@ -436,6 +439,24 @@ class TavernDoctorPage(Adw.Bin):
     def _copy_output(self, _button):
         if self._report is not None:
             self._copy_text(self._report.raw_output)
+
+    def _save_output(self, _button):
+        if self._report is None or not self._report.raw_output:
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title(_('Save Doctor Output'))
+        dialog.set_initial_name('brew-doctor.txt')
+        dialog.save(self.get_root(), None, self._on_save_chosen, self._report.raw_output)
+
+    def _on_save_chosen(self, dialog, result, text):
+        try:
+            file = dialog.save_finish(result)
+            file.replace_contents(text.encode('utf-8'), None, False,
+                                  Gio.FileCreateFlags.NONE, None)
+        except GLib.Error as error:
+            if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                self.error_label.set_label(_('Could not save doctor output: {error}').format(error=error.message))
+                self.error_label.set_visible(True)
 
     def _show_config(self, _button):
         from .command_dialog import show_command
