@@ -449,6 +449,33 @@ class TestLoadTapPackages:
         assert host._load_tap_packages() is None
         assert idle == []
 
+    def test_scan_home_linuxbrew_taps(self, host, idle, tmp_path, monkeypatch, canned_parsers):
+        home_taps = os.path.expanduser('~/.linuxbrew/Homebrew/Library/Taps')
+        real_isdir, real_listdir = os.path.isdir, os.listdir
+
+        def _real(p):
+            p = os.fspath(p)
+            if p == home_taps or p.startswith(home_taps + os.sep):
+                return os.path.join(str(tmp_path), p[len(home_taps):].lstrip(os.sep))
+            return p
+
+        def isdir(p):
+            p = os.fspath(p)
+            if p.startswith('/home/linuxbrew') or p.startswith(('/var/home/linuxbrew', '/opt/homebrew', '/usr/local/Homebrew')):
+                return False
+            if p == os.path.dirname(home_taps) or p == os.path.dirname(os.path.dirname(home_taps)):
+                return True
+            return real_isdir(_real(p))
+
+        monkeypatch.setattr(os.path, 'isdir', isdir)
+        monkeypatch.setattr(os, 'listdir', lambda p: real_listdir(_real(p)))
+        tap = tmp_path / 'user1' / 'homebrew-foo' / 'Formula'
+        tap.mkdir(parents=True)
+        (tap / 'alpha.rb').write_text('class Alpha < Formula\nend\n')
+
+        tap_packages, *_ = self._last_scan(idle, host)
+        assert set(tap_packages) == {'user1/foo'}
+
     def test_empty_taps_tree_schedules_empty_scan(self, host, idle, fake_taps_root):
         (fake_taps_root / 'unrelated').mkdir()
         host._load_tap_packages()

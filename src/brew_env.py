@@ -106,6 +106,7 @@ def _find_brew():
 
     candidates = [
         '/home/linuxbrew/.linuxbrew/bin/brew',
+        os.path.expanduser('~/.linuxbrew/bin/brew'),
         '/opt/homebrew/bin/brew',
         '/usr/local/bin/brew',
     ]
