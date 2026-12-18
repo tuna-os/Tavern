@@ -219,6 +219,7 @@ def fake_taps_root(tmp_path, monkeypatch):
     FAKE_TAPS = os.path.join(FAKE_ROOT, 'Library', 'Taps')
 
     def _real(p):
+        p = os.fspath(p)
         if p == FAKE_ROOT or p == FAKE_TAPS or p.startswith(FAKE_TAPS + os.sep):
             rel = p[len(FAKE_TAPS):].lstrip(os.sep)
             return os.path.join(str(tmp_path), rel)
