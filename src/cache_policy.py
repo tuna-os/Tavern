@@ -51,29 +51,44 @@ class CacheManager:
             raise ValueError('cache path escapes Tavern cache directory')
         return candidate
 
-    def atomic_write_json(self, path, data):
+    def _atomic_write(self, path, writer, **temp_kwargs):
+        """Write to a temporary file, replace ``path``, and enforce quota."""
         target = self._safe_path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode='w', encoding='utf-8', dir=target.parent, delete=False
-        ) as handle:
-            json.dump(data, handle, separators=(',', ':'))
-            handle.flush()
-            os.fsync(handle.fileno())
-            temp_path = Path(handle.name)
-        os.replace(temp_path, target)
+        temp_path = None
+        replaced = False
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=target.parent, delete=False, **temp_kwargs
+            ) as handle:
+                temp_path = Path(handle.name)
+                writer(handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, target)
+            replaced = True
+        finally:
+            if not replaced and temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         self.enforce_quota(protected={target, self.root / 'CACHE_VERSION'})
 
+    def atomic_write_json(self, path, data):
+        self._atomic_write(
+            path,
+            lambda handle: json.dump(data, handle, separators=(',', ':')),
+            mode='w',
+            encoding='utf-8',
+        )
+
     def atomic_write_bytes(self, path, data):
-        target = self._safe_path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode='wb', dir=target.parent, delete=False) as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-            temp_path = Path(handle.name)
-        os.replace(temp_path, target)
-        self.enforce_quota(protected={target, self.root / 'CACHE_VERSION'})
+        self._atomic_write(
+            path,
+            lambda handle: handle.write(data),
+            mode='wb',
+        )
 
     def read_json(self, path, max_age, *, now=None):
         """Read JSON and report staleness, removing corrupt cache entries."""

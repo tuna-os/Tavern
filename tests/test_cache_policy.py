@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,108 @@ def test_clear_is_a_no_op_when_the_root_is_gone(tmp_path):
     shutil.rmtree(root)
     cache.clear()
     assert not root.exists()
+
+
+def test_atomic_write_json_cleans_up_temp_file_on_serialize_error(tmp_path):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'catalog.json'
+    manager.atomic_write_json(target, {'packages': ['git']})
+
+    with pytest.raises(TypeError):
+        manager.atomic_write_json(target, {'x': object()})
+
+    assert list(tmp_path.glob('tmp*')) == []
+    assert json.loads(target.read_text(encoding='utf-8')) == {'packages': ['git']}
+
+
+@pytest.mark.parametrize(
+    ('method_name', 'initial', 'updated'),
+    [
+        ('atomic_write_json', {'packages': ['git']}, {'packages': ['rg']}),
+        ('atomic_write_bytes', b'original', b'replacement'),
+    ],
+)
+def test_atomic_write_cleans_up_temp_file_on_fsync_error(
+    tmp_path, monkeypatch, method_name, initial, updated
+):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'entry'
+    getattr(manager, method_name)(target, initial)
+    expected_bytes = target.read_bytes()
+
+    def fail_fsync(_fd):
+        raise OSError('fsync failed')
+
+    monkeypatch.setattr(os, 'fsync', fail_fsync)
+
+    with pytest.raises(OSError, match='fsync failed'):
+        getattr(manager, method_name)(target, updated)
+
+    assert list(tmp_path.glob('tmp*')) == []
+    assert target.read_bytes() == expected_bytes
+
+
+@pytest.mark.parametrize(
+    ('method_name', 'initial', 'updated'),
+    [
+        ('atomic_write_json', {'packages': ['git']}, {'packages': ['rg']}),
+        ('atomic_write_bytes', b'original', b'replacement'),
+    ],
+)
+def test_atomic_write_cleans_up_temp_file_on_replace_error(
+    tmp_path, monkeypatch, method_name, initial, updated
+):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'entry'
+    getattr(manager, method_name)(target, initial)
+    expected_bytes = target.read_bytes()
+
+    def fail_replace(_src, _dst):
+        raise OSError('replace failed')
+
+    monkeypatch.setattr(os, 'replace', fail_replace)
+
+    with pytest.raises(OSError, match='replace failed'):
+        getattr(manager, method_name)(target, updated)
+
+    assert list(tmp_path.glob('tmp*')) == []
+    assert target.read_bytes() == expected_bytes
+
+
+def test_atomic_write_bytes_cleans_up_temp_file_on_write_error(tmp_path):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'blob.bin'
+    manager.atomic_write_bytes(target, b'original')
+
+    with pytest.raises(TypeError):
+        manager.atomic_write_bytes(target, 'not-bytes')
+
+    assert list(tmp_path.glob('tmp*')) == []
+    assert target.read_bytes() == b'original'
+
+
+def test_atomic_write_cleans_up_temp_file_on_flush_error(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'blob.bin'
+    manager.atomic_write_bytes(target, b'original')
+    real_ntf = tempfile.NamedTemporaryFile
+    handles = []
+
+    def fail_flush():
+        raise OSError('flush failed')
+
+    def ntf_with_failing_flush(*args, **kwargs):
+        handle = real_ntf(*args, **kwargs)
+        handles.append(handle)
+        monkeypatch.setattr(handle, 'flush', fail_flush)
+        return handle
+
+    monkeypatch.setattr(tempfile, 'NamedTemporaryFile', ntf_with_failing_flush)
+
+    with pytest.raises(OSError, match='flush failed'):
+        manager.atomic_write_bytes(target, b'replacement')
+
+    assert len(handles) == 1
+    assert handles[0].closed
+    assert list(tmp_path.glob('tmp*')) == []
+    assert target.read_bytes() == b'original'
