@@ -75,7 +75,11 @@ another. It runs on manual dispatch and on PRs touching `src/`, `data/`,
 workflow.
 
 - `published-artifact`: installs the published app from FlatPark and captures
-  it. Source binding is `unknown`.
+  it. Source binding is `unknown`. **Report-only for now:** the FlatPark
+  build predates the app-state readback (#501), so it cannot write
+  `state.json` and verify fails by design. The verify step is
+  `continue-on-error` and emits a warning; the failing receipt is still
+  uploaded. Drop `continue-on-error` once a release with readback ships.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
   `flatpak-builder` container and records its SHA-256.
 - `candidate-capture`: downloads that bundle, checks the digest, installs it

@@ -89,7 +89,6 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
           CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
-          RUNNER_IMAGE: ${{ env.ImageOS }}-${{ env.ImageVersion }}
         run: |
           mkdir -p "$OUT_DIR"
           args=()
@@ -102,16 +101,23 @@ jobs:
           python3 tools/visual_evidence.py receipt \
             --lane published-artifact --scenario no-homebrew \
             --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
-            --arch "$(uname -m)" --runner "$RUNNER_IMAGE" \
+            --arch "$(uname -m)" --runner "${ImageOS:-unknown}-${ImageVersion:-unknown}" \
             --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
             --remote flatpark \
             "${args[@]}"
 
-      - name: Verify receipt
+      - name: Verify receipt (report-only)
         if: always()
+        # Report-only until a FlatPark release contains the app-state readback
+        # (src/visual_state.py, #501): the published build cannot write
+        # state.json, so verify must fail on it today. The failure stays visible
+        # as a warning and in the uploaded receipt; it does not gate the PR.
+        # Remove continue-on-error once a release with readback is published.
+        continue-on-error: true
         env:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
         run: |
+          echo "::warning::published-artifact is report-only until a release with app-state readback ships"
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \
@@ -241,7 +247,6 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/evidence/candidate-build
           CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
-          RUNNER_IMAGE: ${{ env.ImageOS }}-${{ env.ImageVersion }}
         run: |
           mkdir -p "$OUT_DIR"
           args=()
@@ -254,7 +259,7 @@ jobs:
           python3 tools/visual_evidence.py receipt \
             --lane candidate-build --scenario no-homebrew \
             --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
-            --arch "$(uname -m)" --runner "$RUNNER_IMAGE" \
+            --arch "$(uname -m)" --runner "${ImageOS:-unknown}-${ImageVersion:-unknown}" \
             --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
             --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" \
             "${args[@]}"
