@@ -16,317 +16,219 @@ template $TavernPackageDetails: Adw.NavigationPage {
       styles ["osd"]
     }
 
-    content: Stack details_stack {
-      transition-type: crossfade;
+    content: Adw.BreakpointBin {
+      width-request: 360;
+      height-request: 300;
 
-      StackPage {
-        name: "loading";
+      Adw.Breakpoint {
+        condition ("max-width: 480sp")
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Gtk.Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
-
-          Label {
-            label: _("Loading…");
-            styles ["dim-label"]
-          }
-        };
+        setters {
+          details_content.margin-start: 8;
+          details_content.margin-end: 8;
+          header_box.orientation: vertical;
+        }
       }
 
-      StackPage {
-        name: "content";
+      child: Stack details_stack {
+        transition-type: crossfade;
 
-        child: ScrolledWindow {
-          hscrollbar-policy: never;
+        StackPage {
+          name: "loading";
 
-          child: Adw.Clamp {
-            maximum-size: 720;
-            tightening-threshold: 680;
+          child: Box {
+            orientation: vertical;
+            valign: center;
+            halign: center;
+            spacing: 12;
 
-            child: Box {
-              orientation: vertical;
-              spacing: 18;
-              margin-start: 24;
-              margin-end: 24;
-              margin-top: 18;
-              margin-bottom: 36;
+            Gtk.Spinner {
+              width-request: 32;
+              height-request: 32;
+            }
 
-              /* Header: icon, name, description, buttons */
-              Box header_box {
-                orientation: horizontal;
+            Label {
+              label: _("Loading…");
+              styles ["dim-label"]
+            }
+          };
+        }
+
+        StackPage {
+          name: "content";
+
+          child: ScrolledWindow {
+            hscrollbar-policy: never;
+
+            child: Adw.Clamp {
+              maximum-size: 720;
+              tightening-threshold: 680;
+
+              child: Box details_content {
+                orientation: vertical;
                 spacing: 18;
+                margin-start: 24;
+                margin-end: 24;
+                margin-top: 18;
+                margin-bottom: 36;
 
-                /* App Icon */
-                Box {
-                  valign: start;
+                /* Header: icon, name, description, buttons */
+                Box header_box {
+                  orientation: horizontal;
+                  spacing: 18;
 
-                  Image detail_icon {
-                    pixel-size: 96;
-                    icon-name: "application-x-executable-symbolic";
+                  /* App Icon */
+                  Box {
                     valign: start;
-                    styles ["icon-dropshadow"]
+
+                    Image detail_icon {
+                      pixel-size: 96;
+                      icon-name: "application-x-executable-symbolic";
+                      valign: start;
+                      styles ["icon-dropshadow"]
+                    }
                   }
-                }
 
-                /* Name / desc / actions */
-                Box {
-                  orientation: vertical;
-                  spacing: 8;
-                  hexpand: true;
-                  valign: start;
-
-                  Box name_type_box {
-                    orientation: horizontal;
+                  /* Name / desc / actions */
+                  Box {
+                    orientation: vertical;
                     spacing: 8;
+                    hexpand: true;
+                    valign: start;
 
-                    Label detail_name {
+                    Box name_type_box {
+                      orientation: horizontal;
+                      spacing: 8;
+
+                      Label detail_name {
+                        xalign: 0.0;
+                        wrap: true;
+                        wrap-mode: word_char;
+                        hexpand: true;
+                        styles ["title-1"]
+                      }
+
+                      Label detail_type_badge {
+                        valign: center;
+                        styles ["caption", "badge", "type-badge"]
+                      }
+                    }
+
+                    Label detail_display_name {
                       xalign: 0.0;
                       wrap: true;
-                      hexpand: true;
-                      styles ["title-1"]
-                    }
-
-                    Label detail_type_badge {
-                      valign: center;
-                      styles ["caption", "badge", "type-badge"]
-                    }
-                  }
-
-                  Label detail_display_name {
-                    xalign: 0.0;
-                    visible: false;
-                    styles ["title-4", "dim-label"]
-                  }
-
-                  Label detail_desc {
-                    xalign: 0.0;
-                    wrap: true;
-                    styles []
-                  }
-
-                  Box action_box {
-                    orientation: horizontal;
-                    spacing: 8;
-                    margin-top: 4;
-
-                    Button install_button {
-                      label: _("Install");
-                      styles ["suggested-action", "pill"]
-                    }
-
-                    Button remove_button {
-                      label: _("Remove");
+                      wrap-mode: word_char;
                       visible: false;
-                      styles ["destructive-action", "pill"]
+                      styles ["title-4", "dim-label"]
                     }
 
-                    Button update_button {
-                      label: _("Update");
-                      visible: false;
-                      styles ["suggested-action", "pill"]
+                    Label detail_desc {
+                      xalign: 0.0;
+                      wrap: true;
+                      wrap-mode: word_char;
+                      styles []
                     }
 
-                    ToggleButton pin_button {
-                      icon-name: "view-pin-symbolic";
-                      tooltip-text: _("Pin this version (prevent upgrades)");
-                      visible: false;
-                      styles ["pill"]
+                    Box action_box {
+                      orientation: horizontal;
+                      spacing: 8;
+                      margin-top: 4;
 
-                      accessibility {
-                        label: _("Pin this version");
+                      Button install_button {
+                        label: _("Install");
+                        styles ["suggested-action", "pill"]
+                      }
+
+                      Button remove_button {
+                        label: _("Remove");
+                        visible: false;
+                        styles ["destructive-action", "pill"]
+                      }
+
+                      Button update_button {
+                        label: _("Update");
+                        visible: false;
+                        styles ["suggested-action", "pill"]
+                      }
+
+                      ToggleButton pin_button {
+                        icon-name: "view-pin-symbolic";
+                        tooltip-text: _("Pin this version (prevent upgrades)");
+                        visible: false;
+                        styles ["pill"]
+
+                        accessibility {
+                          label: _("Pin this version");
+                        }
                       }
                     }
                   }
                 }
-              }
 
-              /* Error label — only shown when an operation fails */
-              Label error_label {
-                xalign: 0.0;
-                wrap: true;
-                visible: false;
-                margin-top: 4;
-                styles ["caption", "error"]
-              }
-
-
-              /* Screenshot (shown only when image is available) */
-              Box font_preview_bin {
-                visible: false;
-                orientation: vertical;
-                spacing: 12;
-
-                Label {
-                  label: _("Font Preview");
+                /* Error label — only shown when an operation fails */
+                Label error_label {
                   xalign: 0.0;
-                  styles ["title-2"]
+                  wrap: true;
+                  visible: false;
+                  margin-top: 4;
+                  styles ["caption", "error"]
                 }
 
-                Box font_preview_box {
+
+                /* Screenshot (shown only when image is available) */
+                Box font_preview_bin {
+                  visible: false;
+                  orientation: vertical;
+                  spacing: 12;
+
+                  Label {
+                    label: _("Font Preview");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  Box font_preview_box {
+                    orientation: vertical;
+                    spacing: 8;
+                    styles ["card", "font-preview-card"]
+                  }
+                }
+
+                Adw.Bin screenshot_bin {
+                  visible: false;
+                  overflow: hidden;
+                  styles ["card", "clickable-screenshot"]
+
+                  child: Button screenshot_button {
+                    styles ["flat"]
+                    child: Picture screenshot_picture {
+                      can-shrink: true;
+                      content-fit: contain;
+                      height-request: 300;
+                    };
+                  };
+                }
+
+                Separator {}
+
+                /* Metadata rows */
+                Box {
                   orientation: vertical;
                   spacing: 8;
-                  styles ["card", "font-preview-card"]
-                }
-              }
 
-              Adw.Bin screenshot_bin {
-                visible: false;
-                overflow: hidden;
-                styles ["card", "clickable-screenshot"]
-
-                child: Button screenshot_button {
-                  styles ["flat"]
-                  child: Picture screenshot_picture {
-                    can-shrink: true;
-                    content-fit: contain;
-                    height-request: 300;
-                  };
-                };
-              }
-
-              Separator {}
-
-              /* Metadata rows */
-              Box {
-                orientation: vertical;
-                spacing: 8;
-
-                Label {
-                  label: _("Package Info");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                ListBox info_listbox {
-                  selection-mode: none;
-                  styles ["boxed-list"]
-
-                  ListBoxRow version_row {
-                    activatable: true;
-                    
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Label {
-                        label: _("Version");
-                        xalign: 0.0;
-                        hexpand: true;
-                      }
-
-                      Label version_label {
-                        xalign: 1.0;
-                        styles ["dim-label"]
-                      }
-
-                      Image {
-                          icon-name: "go-next-symbolic";
-                          styles ["dim-label"]
-                      }
-                    }
+                  Label {
+                    label: _("Package Info");
+                    xalign: 0.0;
+                    styles ["title-2"]
                   }
 
-                  ListBoxRow license_row {
-                    activatable: false;
-                    visible: false;
-                    
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
+                  ListBox info_listbox {
+                    selection-mode: none;
+                    styles ["boxed-list"]
 
-                      Label {
-                        label: _("License");
-                        xalign: 0.0;
-                        hexpand: true;
-                      }
-
-                      Label license_label {
-                        xalign: 1.0;
-                        ellipsize: end;
-                        max-width-chars: 30;
-                        styles ["dim-label"]
-                      }
-                    }
-                  }
-
-                  ListBoxRow security_row {
-                    activatable: false;
-                    visible: false;
-
-                    Box {
-                      orientation: horizontal;
-                      spacing: 12;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Image {
-                        icon-name: "security-low-symbolic";
-                        styles ["warning"]
-                      }
-
-                      Label {
-                        label: _("Security");
-                        xalign: 0.0;
-                        hexpand: true;
-                      }
-
-                      Label security_label {
-                        xalign: 1.0;
-                        wrap: true;
-                        selectable: true;
-                        max-width-chars: 36;
-                        styles ["warning"]
-                      }
-                    }
-                  }
-
-                  ListBoxRow homepage_row {
-                    activatable: true;
-                    
-                    Box {
-                      orientation: vertical;
-                      spacing: 4;
-                      margin-start: 12;
-                      margin-end: 12;
-                      margin-top: 10;
-                      margin-bottom: 10;
-
-                      Label {
-                        label: _("Homepage");
-                        xalign: 0.0;
-                      }
-
-                      Label homepage_label {
-                        xalign: 0.0;
-                        wrap: true;
-                        selectable: true;
-                        styles ["dim-label", "caption"]
-                      }
-                    }
-                  }
-
-
-
-                    ListBoxRow installs_row {
+                    ListBoxRow version_row {
                       activatable: true;
-                      
+                    
                       Box {
                         orientation: horizontal;
                         spacing: 12;
@@ -336,27 +238,14 @@ template $TavernPackageDetails: Adw.NavigationPage {
                         margin-bottom: 10;
 
                         Label {
-                          label: _("Installs (90 days)");
+                          label: _("Version");
                           xalign: 0.0;
                           hexpand: true;
                         }
 
-                        Stack installs_stack {
-
-                           StackPage {
-                             name: "spinner";
-                             child: Spinner installs_spinner {
-                               spinning: true;
-                             };
-                           }
-
-                           StackPage {
-                             name: "label";
-                             child: Label installs_label {
-                               xalign: 1.0;
-                               styles ["dim-label"]
-                             };
-                           }
+                        Label version_label {
+                          xalign: 1.0;
+                          styles ["dim-label"]
                         }
 
                         Image {
@@ -365,124 +254,254 @@ template $TavernPackageDetails: Adw.NavigationPage {
                         }
                       }
                     }
-                }
-              }
 
-              /* README section — hidden until content is fetched */
-              Box readme_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
+                    ListBoxRow license_row {
+                      activatable: false;
+                      visible: false;
+                    
+                      Box {
+                        orientation: horizontal;
+                        spacing: 12;
+                        margin-start: 12;
+                        margin-end: 12;
+                        margin-top: 10;
+                        margin-bottom: 10;
 
-                Separator {}
+                        Label {
+                          label: _("License");
+                          xalign: 0.0;
+                          hexpand: true;
+                        }
 
-                Label {
-                  label: _("README");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                /* Preview mode: truncated text + fade overlay */
-                Overlay readme_overlay {
-                  styles ["readme-container"]
-
-                  /* Base: preview text label, clipped */
-                  Box readme_preview_box {
-                    orientation: vertical;
-                    margin-start: 18;
-                    margin-end: 18;
-                    margin-top: 18;
-                    margin-bottom: 18;
-
-                    Label readme_preview_label {
-                      xalign: 0.0;
-                      wrap: true;
-                      wrap-mode: word_char;
-                      lines: 6;
-                      ellipsize: none;
-                      styles ["caption", "readme-preview-text"]
+                        Label license_label {
+                          xalign: 1.0;
+                          ellipsize: end;
+                          max-width-chars: 30;
+                          styles ["dim-label"]
+                        }
+                      }
                     }
+
+                    ListBoxRow security_row {
+                      activatable: false;
+                      visible: false;
+
+                      Box {
+                        orientation: horizontal;
+                        spacing: 12;
+                        margin-start: 12;
+                        margin-end: 12;
+                        margin-top: 10;
+                        margin-bottom: 10;
+
+                        Image {
+                          icon-name: "security-low-symbolic";
+                          styles ["warning"]
+                        }
+
+                        Label {
+                          label: _("Security");
+                          xalign: 0.0;
+                          hexpand: true;
+                        }
+
+                        Label security_label {
+                          xalign: 1.0;
+                          wrap: true;
+                          selectable: true;
+                          max-width-chars: 36;
+                          styles ["warning"]
+                        }
+                      }
+                    }
+
+                    ListBoxRow homepage_row {
+                      activatable: true;
+                    
+                      Box {
+                        orientation: vertical;
+                        spacing: 4;
+                        margin-start: 12;
+                        margin-end: 12;
+                        margin-top: 10;
+                        margin-bottom: 10;
+
+                        Label {
+                          label: _("Homepage");
+                          xalign: 0.0;
+                        }
+
+                        Label homepage_label {
+                          xalign: 0.0;
+                          wrap: true;
+                          selectable: true;
+                          styles ["dim-label", "caption"]
+                        }
+                      }
+                    }
+
+
+
+                      ListBoxRow installs_row {
+                        activatable: true;
+                      
+                        Box {
+                          orientation: horizontal;
+                          spacing: 12;
+                          margin-start: 12;
+                          margin-end: 12;
+                          margin-top: 10;
+                          margin-bottom: 10;
+
+                          Label {
+                            label: _("Installs (90 days)");
+                            xalign: 0.0;
+                            hexpand: true;
+                          }
+
+                          Stack installs_stack {
+
+                             StackPage {
+                               name: "spinner";
+                               child: Spinner installs_spinner {
+                                 spinning: true;
+                               };
+                             }
+
+                             StackPage {
+                               name: "label";
+                               child: Label installs_label {
+                                 xalign: 1.0;
+                                 styles ["dim-label"]
+                               };
+                             }
+                          }
+
+                          Image {
+                              icon-name: "go-next-symbolic";
+                              styles ["dim-label"]
+                          }
+                        }
+                      }
+                  }
+                }
+
+                /* README section — hidden until content is fetched */
+                Box readme_bin {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+
+                  Separator {}
+
+                  Label {
+                    label: _("README");
+                    xalign: 0.0;
+                    styles ["title-2"]
                   }
 
-                  /* Gradient fade + "Read More" overlay */
-                  [overlay]
-                  Box readme_fade_overlay {
-                    orientation: vertical;
-                    valign: end;
-                    hexpand: true;
-                    styles ["readme-fade-overlay"]
+                  /* Preview mode: truncated text + fade overlay */
+                  Overlay readme_overlay {
+                    styles ["readme-container"]
 
-                    Box {
-                      halign: center;
+                    /* Base: preview text label, clipped */
+                    Box readme_preview_box {
+                      orientation: vertical;
+                      margin-start: 18;
+                      margin-end: 18;
+                      margin-top: 18;
+                      margin-bottom: 18;
+
+                      Label readme_preview_label {
+                        xalign: 0.0;
+                        wrap: true;
+                        wrap-mode: word_char;
+                        lines: 6;
+                        ellipsize: none;
+                        styles ["caption", "readme-preview-text"]
+                      }
+                    }
+
+                    /* Gradient fade + "Read More" overlay */
+                    [overlay]
+                    Box readme_fade_overlay {
+                      orientation: vertical;
                       valign: end;
-                      margin-bottom: 12;
+                      hexpand: true;
+                      styles ["readme-fade-overlay"]
 
-                      Button show_readme_button {
-                        label: _("Read More");
-                        styles ["pill", "readme-read-more-btn"]
-                        clicked => $on_show_readme_clicked();
+                      Box {
+                        halign: center;
+                        valign: end;
+                        margin-bottom: 12;
+
+                        Button show_readme_button {
+                          label: _("Read More");
+                          styles ["pill", "readme-read-more-btn"]
+                          clicked => $on_show_readme_clicked();
+                        }
                       }
                     }
                   }
                 }
-              }
 
-              /* Other Versions section */
-              Box variants_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-                margin-top: 18;
+                /* Other Versions section */
+                Box variants_bin {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+                  margin-top: 18;
 
-                Separator {}
+                  Separator {}
 
-                Label {
-                  label: _("Other Versions");
-                  xalign: 0.0;
-                  styles ["title-2"]
+                  Label {
+                    label: _("Other Versions");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  FlowBox variants_flow {
+                    homogeneous: true;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    margin-bottom: 18;
+                    selection-mode: none;
+                  }
                 }
 
-                FlowBox variants_flow {
-                  homogeneous: true;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  margin-bottom: 18;
-                  selection-mode: none;
+                /* Related Packages section */
+                Box related_bin {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+                  margin-top: 18;
+
+                  Separator {}
+
+                  Label {
+                    label: _("Related Packages");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  FlowBox related_flow {
+                    homogeneous: true;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    margin-bottom: 18;
+                    selection-mode: none;
+                  }
                 }
-              }
 
-              /* Related Packages section */
-              Box related_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-                margin-top: 18;
-
-                Separator {}
-
-                Label {
-                  label: _("Related Packages");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                FlowBox related_flow {
-                  homogeneous: true;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  margin-bottom: 18;
-                  selection-mode: none;
-                }
-              }
-
+              };
             };
           };
-        };
-      }
+        }
+      };
     };
   };
 }

@@ -5,166 +5,180 @@ template $TavernBrewfilePage: Adw.Bin {
   child: Box {
     orientation: vertical;
 
-    Stack brewfile_stack {
+    Adw.BreakpointBin {
+      width-request: 360;
+      height-request: 300;
       vexpand: true;
-      transition-type: crossfade;
 
-      StackPage {
-        name: "loading";
+      Adw.Breakpoint {
+        condition ("max-width: 700sp")
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
-
-          Label {
-            label: _("Loading Brewfile packages…");
-
-            styles ["dim-label"]
-          }
-        };
+        setters {
+          content_box.margin-start: 8;
+          content_box.margin-end: 8;
+        }
       }
 
-      StackPage {
-        name: "content";
+      child: Stack brewfile_stack {
+        transition-type: crossfade;
 
-        child: ScrolledWindow {
-          hscrollbar-policy: never;
-          vexpand: true;
+        StackPage {
+          name: "loading";
 
-          child: Adw.Clamp {
-            maximum-size: 1200;
-            tightening-threshold: 1100;
+          child: Box {
+            orientation: vertical;
+            valign: center;
+            halign: center;
+            spacing: 12;
 
-            child: Box content_box {
-              orientation: vertical;
-              spacing: 18;
-              margin-start: 24;
-              margin-end: 24;
-              margin-top: 12;
-              margin-bottom: 40;
+            Spinner {
+              width-request: 32;
+              height-request: 32;
+            }
 
-              /* Taps Section */
-              Label source_notice {
-                label: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
-                wrap: true;
-                xalign: 0;
-              }
-              Button source_button {
-                label: _("View Complete Brewfile");
-                halign: start;
-              }
-              Button deps_button {
-                label: _("Review Brewfile Dependencies…");
-                halign: start;
-              }
-              Label extra_entries_label {
-                wrap: true;
-                xalign: 0;
-                selectable: true;
-              }
-              Box taps_section {
+            Label {
+              label: _("Loading Brewfile packages…");
+
+              styles ["dim-label"]
+            }
+          };
+        }
+
+        StackPage {
+          name: "content";
+
+          child: ScrolledWindow {
+            hscrollbar-policy: never;
+            vexpand: true;
+
+            child: Adw.Clamp {
+              maximum-size: 1200;
+              tightening-threshold: 1100;
+
+              child: Box content_box {
                 orientation: vertical;
-                spacing: 8;
-                visible: false;
+                spacing: 18;
+                margin-start: 24;
+                margin-end: 24;
+                margin-top: 12;
+                margin-bottom: 40;
 
-                Label {
-                  label: _("Taps");
-                  xalign: 0.0;
-                  margin-start: 4;
+                /* Taps Section */
+                Label source_notice {
+                  label: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
+                  wrap: true;
+                  xalign: 0;
+                }
+                Button source_button {
+                  label: _("View Complete Brewfile");
+                  halign: start;
+                }
+                Button deps_button {
+                  label: _("Review Brewfile Dependencies…");
+                  halign: start;
+                }
+                Label extra_entries_label {
+                  wrap: true;
+                  xalign: 0;
+                  selectable: true;
+                }
+                Box taps_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
 
-                  styles ["title-2"]
+                  Label {
+                    label: _("Taps");
+                    xalign: 0.0;
+                    margin-start: 4;
+
+                    styles ["title-2"]
+                  }
+
+                  FlowBox taps_flow {
+                    selection-mode: none;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    homogeneous: false;
+                  }
                 }
 
-                FlowBox taps_flow {
-                  selection-mode: none;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  homogeneous: false;
-                }
-              }
+                /* Formulae Section */
+                Box formulae_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
 
-              /* Formulae Section */
-              Box formulae_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
+                  Label {
+                    label: _("Formulae");
+                    xalign: 0.0;
+                    margin-start: 4;
 
-                Label {
-                  label: _("Formulae");
-                  xalign: 0.0;
-                  margin-start: 4;
+                    styles ["title-2"]
+                  }
 
-                  styles ["title-2"]
-                }
-
-                FlowBox formulae_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 4;
-                }
-              }
-
-              /* Casks Section */
-              Box casks_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-
-                Label {
-                  label: _("Casks");
-                  xalign: 0.0;
-                  margin-start: 4;
-
-                  styles ["title-2"]
+                  FlowBox formulae_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 4;
+                  }
                 }
 
-                FlowBox casks_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 4;
+                /* Casks Section */
+                Box casks_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+
+                  Label {
+                    label: _("Casks");
+                    xalign: 0.0;
+                    margin-start: 4;
+
+                    styles ["title-2"]
+                  }
+
+                  FlowBox casks_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 4;
+                  }
                 }
-              }
 
-              /* Flatpaks Section */
-              Box flatpaks_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
+                /* Flatpaks Section */
+                Box flatpaks_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
 
-                Label {
-                  label: _("Flatpaks");
-                  xalign: 0.0;
-                  margin-start: 4;
+                  Label {
+                    label: _("Flatpaks");
+                    xalign: 0.0;
+                    margin-start: 4;
 
-                  styles ["title-2"]
+                    styles ["title-2"]
+                  }
+
+                  FlowBox flatpaks_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 4;
+                  }
                 }
-
-                FlowBox flatpaks_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 4;
-                }
-              }
+              };
             };
           };
-        };
-      }
+        }
+      };
     }
 
     Separator {}

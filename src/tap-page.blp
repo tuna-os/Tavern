@@ -10,8 +10,8 @@ template $TavernTapPage: Adw.Bin {
       condition ("max-width: 600sp")
 
       setters {
-        tap_sidebar.visible: false;
-        tap_sidebar_separator.visible: false;
+        tap_split_view.collapsed: true;
+        tap_sidebar_toggle.visible: true;
         packages_flow.max-children-per-line: 2;
         content_box.margin-start: 8;
         content_box.margin-end: 8;
@@ -42,138 +42,150 @@ template $TavernTapPage: Adw.Bin {
         name: "content";
 
         child: Box {
-          orientation: horizontal;
+          orientation: vertical;
 
-          /* ── Tap Sidebar ── */
-          Box tap_sidebar {
-            orientation: vertical;
-            width-request: 240;
+          ToggleButton tap_sidebar_toggle {
+            visible: false;
+            halign: start;
+            margin-start: 8;
+            margin-end: 8;
+            margin-top: 6;
+            active: bind tap_split_view.show-sidebar bidirectional;
 
-            Box {
-              orientation: horizontal;
-              margin-start: 12;
-              margin-end: 6;
-              margin-top: 6;
-              margin-bottom: 6;
-              spacing: 6;
-
-              Label {
-                label: _("Taps");
-                hexpand: true;
-                xalign: 0.0;
-
-                styles ["heading"]
-              }
-
-              Button add_tap_button {
-                icon-name: "list-add-symbolic";
-                tooltip-text: _("Add Tap");
-
-                accessibility {
-                  label: _("Add tap");
-                }
-
-                styles ["flat", "circular"]
-              }
-
-              Button remove_tap_button {
-                icon-name: "list-remove-symbolic";
-                tooltip-text: _("Remove Selected Tap");
-                sensitive: false;
-
-                accessibility {
-                  label: _("Remove selected tap");
-                }
-
-                styles ["flat", "circular"]
-              }
-            }
-
-            Separator {}
-
-            ScrolledWindow {
-              hscrollbar-policy: never;
-              vexpand: true;
-
-              child: ListBox tap_list {
-                selection-mode: single;
-
-                styles ["navigation-sidebar"]
-              };
-            }
+            child: Adw.ButtonContent {
+              icon-name: "sidebar-show-symbolic";
+              label: _("Taps");
+            };
           }
 
-          Separator tap_sidebar_separator {
-            orientation: vertical;
-          }
-
-          /* ── Package Content ── */
-          Stack tap_content_stack {
-            hexpand: true;
+          Adw.OverlaySplitView tap_split_view {
+            min-sidebar-width: 200;
+            max-sidebar-width: 240;
             vexpand: true;
-            transition-type: crossfade;
 
-            StackPage {
-              name: "select";
+            sidebar: Box {
+              orientation: vertical;
 
-              child: Adw.StatusPage {
-                icon-name: "view-grid-symbolic";
-                title: _("Select a Tap");
-                description: _("Choose a tap from the sidebar to browse its packages.");
-              };
-            }
+              Box {
+                orientation: horizontal;
+                margin-start: 12;
+                margin-end: 6;
+                margin-top: 6;
+                margin-bottom: 6;
+                spacing: 6;
 
-            StackPage {
-              name: "packages";
+                Label {
+                  label: _("Taps");
+                  hexpand: true;
+                  xalign: 0.0;
 
-              child: ScrolledWindow {
+                  styles ["heading"]
+                }
+
+                Button add_tap_button {
+                  icon-name: "list-add-symbolic";
+                  tooltip-text: _("Add Tap");
+
+                  accessibility {
+                    label: _("Add tap");
+                  }
+
+                  styles ["flat", "circular"]
+                }
+
+                Button remove_tap_button {
+                  icon-name: "list-remove-symbolic";
+                  tooltip-text: _("Remove Selected Tap");
+                  sensitive: false;
+
+                  accessibility {
+                    label: _("Remove selected tap");
+                  }
+
+                  styles ["flat", "circular"]
+                }
+              }
+
+              Separator {}
+
+              ScrolledWindow {
                 hscrollbar-policy: never;
                 vexpand: true;
 
-                child: Adw.Clamp {
-                  maximum-size: 1200;
-                  tightening-threshold: 1100;
+                child: ListBox tap_list {
+                  selection-mode: single;
 
-                  child: Box content_box {
-                    orientation: vertical;
-                    spacing: 18;
-                    margin-start: 24;
-                    margin-end: 24;
-                    margin-top: 12;
-                    margin-bottom: 40;
+                  styles ["navigation-sidebar"]
+                };
+              }
+            };
 
-                    Box {
+            /* ── Package Content ── */
+            content: Stack tap_content_stack {
+              transition-type: crossfade;
+
+              StackPage {
+                name: "select";
+
+                child: Adw.StatusPage {
+                  icon-name: "view-grid-symbolic";
+                  title: _("Select a Tap");
+                  description: _("Choose a tap to browse its packages.");
+                };
+              }
+
+              StackPage {
+                name: "packages";
+
+                child: ScrolledWindow {
+                  hscrollbar-policy: never;
+                  vexpand: true;
+
+                  child: Adw.Clamp {
+                    maximum-size: 1200;
+                    tightening-threshold: 1100;
+
+                    child: Box content_box {
                       orientation: vertical;
-                      spacing: 4;
+                      spacing: 18;
+                      margin-start: 24;
+                      margin-end: 24;
+                      margin-top: 12;
+                      margin-bottom: 40;
 
-                      Label tap_name_label {
-                        xalign: 0.0;
-                        margin-start: 4;
-                        ellipsize: end;
+                      Box {
+                        orientation: vertical;
+                        spacing: 4;
 
-                        styles ["title-2"]
+                        Label tap_name_label {
+                          xalign: 0.0;
+                          margin-start: 4;
+                          ellipsize: end;
+
+                          styles ["title-2"]
+                        }
+
+                        Label tap_count_label {
+                          xalign: 0.0;
+                          margin-start: 4;
+
+                          styles ["dim-label"]
+                        }
                       }
 
-                      Label tap_count_label {
-                        xalign: 0.0;
-                        margin-start: 4;
-
-                        styles ["dim-label"]
+                      FlowBox packages_flow {
+                        homogeneous: true;
+                        min-children-per-line: 1;
+                        max-children-per-line: 3;
+                        column-spacing: 8;
+                        row-spacing: 8;
+                        selection-mode: none;
                       }
-                    }
-
-                    FlowBox packages_flow {
-                      homogeneous: true;
-                      min-children-per-line: 1;
-                      max-children-per-line: 3;
-                      column-spacing: 8;
-                      row-spacing: 8;
-                      selection-mode: none;
-                    }
+                    };
                   };
                 };
-              };
-            }
+              }
+            };
           }
         };
       }
