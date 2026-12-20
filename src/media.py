@@ -419,7 +419,7 @@ class MediaMixin:
                 continue
             m = GH_RE.search(candidate)
             if m:
-                o, r = m.group(1), m.group(2).rstrip('.git')
+                o, r = m.group(1), m.group(2).removesuffix('.git')
                 if o.lower() not in ('releases', 'downloads', 'mirrors', 'raw', 'orgs', 'users'):
                     owner, repo = o, r
                     break
@@ -516,7 +516,7 @@ class MediaMixin:
             m = GH_RE.search(candidate)
             if m:
                 o = m.group(1)
-                r = m.group(2).rstrip('.git')
+                r = m.group(2).removesuffix('.git')
                 # Skip well-known non-project paths
                 if o.lower() in ('releases', 'downloads', 'mirrors', 'raw', 'orgs', 'users'):
                     continue
