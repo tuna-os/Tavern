@@ -43,3 +43,18 @@ def test_screen_is_recorded_as_given_and_omitted_when_unknown(tmp_path, monkeypa
     assert json.loads(out.read_text())['screen'] == 'taps'
     write_visual_state('a', True, False, 't', None)
     assert 'screen' not in json.loads(out.read_text())
+
+
+def test_failed_replace_removes_tmp(monkeypatch, tmp_path):
+    import os
+
+    from tavern import visual_state as vs
+
+    path = tmp_path / 's.json'
+    monkeypatch.setenv(vs.ENV_VAR, str(path))
+
+    def boom(*a):
+        raise OSError('x')
+    monkeypatch.setattr(os, 'replace', boom)
+    assert vs.write_visual_state('a', True, False, 't', 's') is None
+    assert not (tmp_path / 's.json.tmp').exists()

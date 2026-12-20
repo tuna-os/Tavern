@@ -36,5 +36,9 @@ def write_visual_state(app_id, brew_available, banner_revealed,
             json.dump(state, fh, sort_keys=True)
         os.replace(tmp, path)
     except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
         return None
     return path
