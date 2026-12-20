@@ -7,7 +7,7 @@ import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
-from gi.repository import Gtk, Gdk, GLib, GObject, Adw
+from gi.repository import Gtk, Gdk, Adw
 from .logging_util import get_logger
 
 _log = get_logger('screenshot_lightbox')
@@ -171,5 +171,5 @@ class TavernScreenshotLightbox(Adw.Window):
             target = Adw.PropertyAnimationTarget.new(self, 'opacity')
             anim = Adw.TimedAnimation.new(self, 0.0, 1.0, 250, target)
             anim.play()
-        except:
+        except Exception:
             self.set_opacity(1.0)

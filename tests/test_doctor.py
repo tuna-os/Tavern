@@ -145,7 +145,7 @@ def test_json_report_adds_affects_and_links_not_already_in_the_text():
     data = [b for b in blocks if b.caption == 'Affects:'][0]
     link = [b for b in blocks if b.caption == 'More information:'][0]
     assert data.value == ('shown-pkg', 'hidden-pkg')
-    assert [(l.url, l.role) for l in link.value] == [('https://hidden.example', 'reference')]
+    assert [(x.url, x.role) for x in link.value] == [('https://hidden.example', 'reference')]
 
 
 def test_json_report_omits_affects_and_links_already_in_the_text():

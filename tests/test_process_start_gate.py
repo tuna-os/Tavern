@@ -223,7 +223,8 @@ def _operation_args():
 def _run_read_args():
     # run_read adds no text of its own; the callers' builders do, and each is
     # checked here: package_args, version_install_args.
-    pkg = lambda v: type('P', (), dict(name=v, full_name='', pkg_type='formula'))()
+    def pkg(v):
+        return type('P', (), dict(name=v, full_name='', pkg_type='formula'))()
     for value in HOSTILE:
         assert _refused(bc.package_args, 'install', pkg(value))
         assert _refused(bc.package_args, 'install', pkg('ok'), value)

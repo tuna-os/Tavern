@@ -247,7 +247,8 @@ def check_url_validity_and_resolution(url):
 
 def get_assets(pkg):
     name = pkg.get('name', '')
-    if isinstance(name, list): name = name[0]
+    if isinstance(name, list):
+        name = name[0]
     homepage = pkg.get('homepage', '')
 
     readme_images = fetch_readme_images(pkg)
@@ -301,7 +302,8 @@ def get_assets(pkg):
              continue
              
         valid, res = check_url_validity_and_resolution(url)
-        if not valid: continue
+        if not valid:
+            continue
         
         score = base_score
         if res:
@@ -337,7 +339,8 @@ def get_assets(pkg):
              continue
              
         valid, res = check_url_validity_and_resolution(url)
-        if not valid: continue
+        if not valid:
+            continue
         
         score = base_score
         

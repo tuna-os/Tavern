@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from gi.repository import GLib
 
 from .cache_policy import POPULAR_TAPS_TTL
-from .logging_util import get_logger, log_timing
+from .logging_util import get_logger
 from .package import Package
 from .tap_metadata import parse_cask_file, parse_formula_file
 from .brew_commands import tap_args, tap_info_args, trust_args
@@ -116,9 +116,11 @@ class TapsMixin:
         try:
             for user in os.listdir(taps_dir):
                 user_dir = os.path.join(taps_dir, user)
-                if not os.path.isdir(user_dir): continue
+                if not os.path.isdir(user_dir):
+                    continue
                 for repo in os.listdir(user_dir):
-                    if not repo.startswith('homebrew-'): continue
+                    if not repo.startswith('homebrew-'):
+                        continue
                     repo_dir = os.path.join(user_dir, repo)
                     tap_name = f'{user}/{repo[9:]}'
                     tap_list.append({'name': tap_name, 'path': repo_dir})

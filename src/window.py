@@ -580,7 +580,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self._open_brewfiles[page_name] = abs_path
         
         # Add page to stack
-        stack_page = self.main_stack.add_titled(
+        self.main_stack.add_titled(
             brewfile_page,
             page_name,
             title

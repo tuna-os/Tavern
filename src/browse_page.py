@@ -8,7 +8,6 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, GObject
-from .backend import BrewBackend
 from .package_tile import TavernPackageTile, clear_flow
 from .catalog_policy import DEFAULT_CURATION, curation_section, curated_packages
 from .logging_util import get_logger

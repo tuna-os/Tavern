@@ -37,9 +37,6 @@ def test_package_tile_signals_and_gestures():
     pkg = Package({'name': 'ripgrep', 'desc': 'Fast search'}, 'formula')
     tile = TavernPackageTile(pkg)
     
-    install_req = False
-    remove_req = False
-    activated = False
     
     tile.connect('install-requested', lambda *_: setattr(tile, '_install_req', True))
     tile.connect('remove-requested', lambda *_: setattr(tile, '_remove_req', True))

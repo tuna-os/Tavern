@@ -75,7 +75,6 @@ def test_version_history_dialog_populate(tmp_path, monkeypatch):
         assert 'New feature' in text
     
     # Test _on_pin_clicked
-    pinned_version = None
     dialog.connect('pin-version', lambda d, v: setattr(dialog, '_pinned_ver', v))
     dialog._on_pin_clicked(None)
     assert getattr(dialog, '_pinned_ver', None) == '14.1.0'

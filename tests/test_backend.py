@@ -137,9 +137,9 @@ class TestPackageAnalytics:
 
 class TestBrewBackend:
     def test_init_creates_cache_dir(self, tmp_path, monkeypatch):
-        cache_dir = str(tmp_path / 'cache')
+        str(tmp_path / 'cache')
         monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
-        backend = BrewBackend()
+        BrewBackend()
         expected = os.path.join(str(tmp_path), 'tavern')
         assert os.path.isdir(expected)
 
@@ -482,7 +482,8 @@ class TestIcoToPng:
 
     def test_embedded_png_passthrough(self):
         """If the ICO wraps a PNG, we should get that PNG back verbatim."""
-        import struct as s, zlib
+        import struct as s
+        import zlib
         def _make_png(w, h):
             def chunk(ctype, data):
                 c = ctype + data
@@ -535,7 +536,8 @@ class TestIcoToPng:
 
     def test_picks_largest_entry(self):
         """When multiple entries exist, the largest should be chosen."""
-        import struct as s, zlib
+        import struct as s
+        import zlib
         def _make_png(w, h):
             def chunk(ctype, data):
                 c = ctype + data

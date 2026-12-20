@@ -20,7 +20,8 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 # Alias the ``src`` directory as the ``tavern`` package
-import importlib, types
+import importlib
+import types
 
 # Prevent double import or loading from other directories: clear existing tavern modules
 for mod_name in list(sys.modules.keys()):
@@ -129,7 +130,7 @@ if os.path.exists(compiled_gresource):
     try:
         resources = Gio.Resource.load(compiled_gresource)
         Gio.resources_register(resources)
-    except Exception as e:
+    except Exception:
         pass
 
 
