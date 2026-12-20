@@ -100,6 +100,10 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
         os.makedirs(self._cache_dir, exist_ok=True)
         self._cache_manager = CacheManager(self._cache_dir)
         self._state_db = StateDB(os.path.join(self._cache_dir, 'state.db'))
+        if self._cache_manager.schema_reset:
+            # A schema bump discards the JSON files; state.db holds the same
+            # data in the old schema and must not outlive them.
+            self._state_db.clear()
         _log.debug('BrewBackend init  cache_dir=%s', self._cache_dir)
 
     @property
