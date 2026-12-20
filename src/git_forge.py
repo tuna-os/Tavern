@@ -205,7 +205,7 @@ def get_forge_for_url(source_url: str) -> tuple:
     if forge.detect_from_url(source_url):
         match = forge.REPO_PATTERN.search(source_url)
         if match:
-            path = match.group(2).rstrip('.git')
+            path = match.group(2).removesuffix('.git')
             parts = path.split('/')
             if len(parts) >= 2:
                 owner = parts[0]
