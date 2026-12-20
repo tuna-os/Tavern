@@ -57,3 +57,12 @@ hashes, failures and cleanup. It holds no environment dump, secrets or user data
 Use a fresh output directory for each run. The verifier never accepts
 committed `docs/screenshots/` images as evidence, and CI never updates them. Not covered: a real host with Homebrew, other
 desktops, other architectures.
+
+## App-state readback
+
+Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
+(`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
+`no_homebrew_message`) to that path. If you leave it unset, the window writes nothing. The readback
+never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
+catalog in the app yet, so it cannot pass. Workflow wiring of the two lanes is
+not part of this change.

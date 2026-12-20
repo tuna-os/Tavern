@@ -146,10 +146,18 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
+            def _visible_screen_name(self):
+                return 'installed'
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: False)
@@ -164,12 +172,94 @@ class TestWindowBannerState:
                 self.revealed = None
             def set_revealed(self, val):
                 self.revealed = val
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
 
         class MockWindow:
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
+            def get_application(self):
+                return None
+            def _visible_screen_name(self):
+                return 'installed'
 
         mock_win = MockWindow()
         monkeypatch.setattr(be, 'is_brew_available', lambda *a: True)
         assert TavernWindow._update_brew_missing_banner(mock_win) is False
         assert mock_win.brew_missing_banner.revealed is False
+
+
+class TestWindowWritesVisualState:
+    def _run(self, monkeypatch, tmp_path, brew_available):
+        import json
+
+        from tavern.window import TavernWindow
+
+        class App:
+            def get_application_id(self):
+                return 'org.tunaos.tavern'
+
+        class Banner:
+            revealed = None
+            def set_revealed(self, v):
+                self.revealed = v
+            def get_revealed(self):
+                return self.revealed
+            def get_title(self):
+                return 'Homebrew is not installed'
+
+        class Win:
+            brew_missing_banner = Banner()
+            def get_application(self):
+                return App()
+            def _visible_screen_name(self):
+                return 'installed'
+
+        path = tmp_path / 'state.json'
+        monkeypatch.setenv('TAVERN_VISUAL_STATE_FILE', str(path))
+        monkeypatch.setattr(be, 'is_brew_available', lambda *a: brew_available)
+        TavernWindow._update_brew_missing_banner(Win())
+        return json.loads(path.read_text())
+
+    def test_missing_writes_readback(self, monkeypatch, tmp_path):
+        state = self._run(monkeypatch, tmp_path, False)
+        assert state['brew_available'] is False
+        assert state['brew_missing_banner_revealed'] is True
+        assert state['no_homebrew_message'] is True
+        assert state['screen'] == 'installed'
+        assert state['window_owner'] == 'org.tunaos.tavern'
+
+    def test_present_writes_readback(self, monkeypatch, tmp_path):
+        state = self._run(monkeypatch, tmp_path, True)
+        assert state['brew_available'] is True
+        assert state['brew_missing_banner_revealed'] is False
+        assert state['no_homebrew_message'] is False
+        assert state['window_owner'] == 'org.tunaos.tavern'
+
+
+class TestVisibleScreenName:
+    def _win(self, outer, inner):
+        class Stack:
+            def __init__(self, name):
+                self.name = name
+            def get_visible_child_name(self):
+                return self.name
+
+        class Win:
+            content_stack = Stack(outer)
+            main_stack = Stack(inner)
+        return Win()
+
+    def test_loading_reports_loading(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('loading', 'taps')) == 'loading'
+
+    def test_main_reports_current_page(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('main', 'taps')) == 'taps'
+
+    def test_unreadable_page_falls_back_to_outer(self):
+        from tavern.window import TavernWindow
+        assert TavernWindow._visible_screen_name(self._win('main', None)) == 'main'
