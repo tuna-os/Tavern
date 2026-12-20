@@ -141,3 +141,18 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     assert page._active_result_filter_count() == 1
     page._on_reset_filters(None)
     assert page._active_result_filter_count() == 0
+
+
+def test_search_results_keep_relevance_order(monkeypatch):
+    page = TavernSearchPage()
+    page.search_entry.set_text('git')
+    early = [Package({'name': f'a{i:03}', 'desc': 'git helper'}, 'formula') for i in range(130)]
+    exact = Package({'name': 'git', 'desc': 'vcs'}, 'formula')
+    page._on_search_results('git', [exact] + early)
+    first = page.results_flow.get_first_child().get_child()
+    assert first.package.name == 'git'
+    n, c = 0, page.results_flow.get_first_child()
+    while c:
+        n += 1
+        c = c.get_next_sibling()
+    assert n == 120
