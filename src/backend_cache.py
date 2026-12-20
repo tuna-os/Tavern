@@ -48,13 +48,16 @@ class CacheMixin:
                                 taps.append({'name': m.group(1), 'trusted': m.group(2) == 'true'})
                         elif line.startswith('brew '):
                             m = re.match(r'brew\s+["\']([^"\']+)["\']', line)
-                            if m: formulae.append(m.group(1))
+                            if m:
+                                formulae.append(m.group(1))
                         elif line.startswith('cask '):
                             m = re.match(r'cask\s+["\']([^"\']+)["\']', line)
-                            if m: casks.append(m.group(1))
+                            if m:
+                                casks.append(m.group(1))
                         elif line.startswith('flatpak '):
                             m = re.match(r'flatpak\s+["\']([^"\']+)["\']', line)
-                            if m: flatpaks.append(m.group(1))
+                            if m:
+                                flatpaks.append(m.group(1))
             except Exception as e:
                 _log.error('Error parsing Brewfile: %s', e)
 

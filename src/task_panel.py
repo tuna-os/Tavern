@@ -7,7 +7,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, GObject, GLib, Pango
-from .task_manager import Task, TaskStatus, TaskOperation, TaskManager
+from .task_manager import TaskStatus, TaskOperation
 
 _ = gettext.gettext
 

@@ -140,7 +140,6 @@ class RemoteMixin:
     def _fetch_json(self, url, max_bytes=None):
         """Fetch JSON from URL with a timeout and detailed error reporting."""
         _log.debug('Fetching JSON: %s', url)
-        import gzip
         req = Request(url, headers={
             'User-Agent': 'Tavern/0.1',
             'Accept-Encoding': 'gzip'

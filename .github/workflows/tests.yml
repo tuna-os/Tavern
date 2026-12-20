@@ -86,7 +86,7 @@ jobs:
           retention-days: 7
 
   ruff:
-    name: "Ruff (report-only)"
+    name: "Ruff"
     runs-on: ubuntu-latest
 
     steps:
@@ -97,9 +97,8 @@ jobs:
       - name: Install ruff
         run: pip install --break-system-packages -r requirements-lint.txt
 
-      # Report-only: findings show as annotations and never fail the job.
       - name: Ruff check
-        run: ruff check src tests --output-format=github --exit-zero
+        run: ruff check src tests --output-format=github
 
   pytest-flatpak:
     name: "Python unit tests (Flatpak sandbox)"

@@ -6,14 +6,13 @@ import re
 import signal
 import subprocess
 import threading
-import time
 
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import GLib, GObject
-from .logging_util import get_logger, profile, log_timing
+from .logging_util import get_logger
 from .backend_contracts import PackageStateBackend
 
 _log = get_logger('task_manager')

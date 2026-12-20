@@ -276,7 +276,7 @@ class _BodyBlockParser:
         ))
 
     def _process_line(self, line):
-        if not (line[:1] in (' ', '\t')):
+        if line[:1] not in (' ', '\t'):
             self._process_unindented(line.strip())
             return
         trimmed = line.strip()
