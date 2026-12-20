@@ -6,7 +6,33 @@ line-length = 120
 select = ["E4", "E7", "E9", "F"]
 
 [lint.per-file-ignores]
-# Tests import fixtures/classes for their patching side effects as well as
-# direct use; existing unused-import debt here is pre-existing and not
-# something this config attempts to silently paper over.
-"tests/*" = []
+# Baseline for #491: findings that predate the blocking Ruff job. Each entry is
+# narrow and should shrink over time; do not add new files here.
+#
+# E402: gi.require_version() must run before `from gi.repository import ...`.
+"src/application.py" = ["E402"]
+"src/backend_ui.py" = ["E402"]
+"src/brewfile_page.py" = ["E402"]
+"src/browse_page.py" = ["E402"]
+"src/global_progress.py" = ["E402"]
+"src/installed_page.py" = ["E402"]
+"src/main.py" = ["E402"]
+"src/media.py" = ["E402"]
+"src/package_details.py" = ["E402"]
+"src/package_tile.py" = ["E402"]
+"src/screenshot_lightbox.py" = ["E402"]
+"src/search_page.py" = ["E402"]
+"src/search_provider.py" = ["E402"]
+"src/search_service.py" = ["E402"]
+"src/stats_dialog.py" = ["E402"]
+"src/tap_page.py" = ["E402"]
+"src/task_manager.py" = ["E402"]
+"src/task_panel.py" = ["E402"]
+"src/version_history_dialog.py" = ["E402"]
+"src/window.py" = ["E402"]
+# backend.py: E402 as above; F401 because tests patch names through this module
+# (e.g. `tavern.backend.subprocess.run`) and the re-exports are relied upon.
+"src/backend.py" = ["E402", "F401"]
+# Tests: E402 for the same gi idiom; F401 for unused imports left in test
+# modules (some are kept for patching/import side effects).
+"tests/*" = ["E402", "F401"]

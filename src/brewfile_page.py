@@ -12,7 +12,7 @@ import gettext
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from .backend import Package
 from .package_tile import TavernPackageTile
-from .logging_util import get_logger, log_timing
+from .logging_util import get_logger
 from .brewfile_plan import build_plan
 from .brewfile_document import BrewfileDocument
 from .command_dialog import show_command
@@ -449,7 +449,7 @@ class TavernBrewfilePage(Adw.Bin):
         fallback_data = {
             'name': name,
             'desc': 'Package from Brewfile (details not available)',
-            'homepage': f'https://brew.sh',  # Generic Homebrew link
+            'homepage': 'https://brew.sh',  # Generic Homebrew link
         }
         if pkg_type == 'cask':
             fallback_data = {

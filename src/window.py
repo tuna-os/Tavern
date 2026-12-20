@@ -580,7 +580,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self._open_brewfiles[page_name] = abs_path
         
         # Add page to stack
-        stack_page = self.main_stack.add_titled(
+        self.main_stack.add_titled(
             brewfile_page,
             page_name,
             title
@@ -602,11 +602,27 @@ class TavernWindow(Adw.ApplicationWindow):
         self._settings.set_int('window-height', h)
         self._settings.set_boolean('window-maximized', self.is_maximized())
 
+    def _visible_screen_name(self):
+        """Name of the page the window shows now, or None if unreadable."""
+        outer = self.content_stack.get_visible_child_name()
+        if outer != 'main':
+            return outer
+        return self.main_stack.get_visible_child_name() or outer
+
     def _update_brew_missing_banner(self):
         from .brew_env import should_offer_homebrew_install
         missing = should_offer_homebrew_install()
         if hasattr(self, 'brew_missing_banner') and self.brew_missing_banner is not None:
             self.brew_missing_banner.set_revealed(missing)
+            from .visual_state import write_visual_state
+            app = self.get_application()
+            write_visual_state(
+                app.get_application_id() if app else None,
+                not missing,
+                self.brew_missing_banner.get_revealed(),
+                self.brew_missing_banner.get_title(),
+                self._visible_screen_name(),
+            )
         return missing
 
     def _on_install_homebrew_clicked(self, _banner):
@@ -653,8 +669,8 @@ class TavernWindow(Adw.ApplicationWindow):
 
         def _on_response(_d, response_id):
             if response_id == 'install' and terminal:
-                term_argv = build_terminal_install_argv(terminal, cmd)
                 try:
+                    term_argv = build_terminal_install_argv(terminal, cmd)
                     subprocess.Popen(term_argv)
                     self.toast_overlay.add_toast(
                         Adw.Toast.new(_('Launched installer in terminal'))

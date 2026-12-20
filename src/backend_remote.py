@@ -21,24 +21,24 @@ from urllib.error import URLError
 from gi.repository import GLib
 
 from .cache_policy import ANALYTICS_TTL, CURATION_TTL, VERSION_HISTORY_TTL
+from .catalog_policy import (
+    ANALYTICS_ON_REQUEST_API,
+    CASK_API,
+    CASK_DETAIL_API,
+    CURATION_API,
+    FLATHUB_APPSTREAM_API,
+    FORMULA_API,
+    FORMULA_DETAIL_API,
+)
 from .logging_util import get_logger, log_timing
 from .brew_commands import validate_name
 from .external_links import is_flatpak_app_id
+from .brew_commands import info_args
 from .brew_env import build_command as _brew_cmd
 
 _ = gettext.gettext
 
 _log = get_logger('backend_remote')
-
-
-# Homebrew API endpoints
-FORMULA_API = 'https://formulae.brew.sh/api/formula.json'
-CASK_API = 'https://formulae.brew.sh/api/cask.json'
-FORMULA_DETAIL_API = 'https://formulae.brew.sh/api/formula/{}.json'
-CASK_DETAIL_API = 'https://formulae.brew.sh/api/cask/{}.json'
-ANALYTICS_ON_REQUEST_API = 'https://formulae.brew.sh/api/analytics/install-on-request/{}.json'
-FLATHUB_APPSTREAM_API = 'https://flathub.org/api/v2/appstream/{}'
-CURATION_API = 'https://raw.githubusercontent.com/tuna-os/Tavern/main/data/curation.json'
 
 
 class RemoteMixin:
@@ -140,7 +140,6 @@ class RemoteMixin:
     def _fetch_json(self, url, max_bytes=None):
         """Fetch JSON from URL with a timeout and detailed error reporting."""
         _log.debug('Fetching JSON: %s', url)
-        import gzip
         req = Request(url, headers={
             'User-Agent': 'Tavern/0.1',
             'Accept-Encoding': 'gzip'
@@ -389,9 +388,8 @@ class RemoteMixin:
         # Fallback to brew info command (for custom taps)
         try:
             _log.info('Using brew info for %s', name)
-            cmd_type = '--formula' if pkg_type == 'formula' else '--cask'
             result = subprocess.run(
-                _brew_cmd(['info', '--json=v2', cmd_type, name]),
+                _brew_cmd(info_args(pkg_type, name)),
                 capture_output=True,
                 text=True,
                 timeout=10

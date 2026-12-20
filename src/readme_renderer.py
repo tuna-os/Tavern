@@ -16,25 +16,76 @@ README_CSP = (
 )
 
 # Raw HTML elements that load subresources, navigate, or restyle the page.
-_BLOCKED_PAIRED = re.compile(
-    r'<\s*(script|iframe|object|embed|form|style|noscript|svg|math|template)\b.*?<\s*/\s*\1\s*>',
-    re.IGNORECASE | re.DOTALL,
-)
+_BLOCKED_ELEMENTS = 'script|iframe|object|embed|form|style|noscript|svg|math|template'
+# A blocked element is the text from an opening tag to the first closing tag
+# of the same name. The two ends are found apart. One pattern for the whole
+# element reads the rest of the text again from each opening tag that has no
+# closing tag, and that time grows with the square of the size.
+_BLOCKED_OPEN = re.compile(r'<\s*(' + _BLOCKED_ELEMENTS + r')\b', re.IGNORECASE)
+_BLOCKED_CLOSE = re.compile(r'<\s*/\s*(' + _BLOCKED_ELEMENTS + r')\s*>', re.IGNORECASE)
+# The optional slash has one place. With white space on both sides of an
+# optional slash, a long run of spaces after "<" can split in every way.
 _BLOCKED_SINGLE = re.compile(
-    r'<\s*/?\s*(script|iframe|object|embed|form|style|noscript|svg|math|template|'
+    r'<\s*(?:/\s*)?(' + _BLOCKED_ELEMENTS + r'|'
     r'meta|link|base|frame|frameset|applet|input|button|textarea|select)\b[^>]*>?',
     re.IGNORECASE,
 )
+# Text can hide one element in the name of another, so removal can make a new
+# element. Normal HTML needs one pass. The limit keeps the time linear for
+# text with thousands of layers; the single-tag pass removes what is left.
+_ELEMENT_PASSES = 4
 
 _EXTERNAL_SCHEMES = frozenset({'http', 'https', 'mailto'})
 
 
+def _same_name(name):
+    """Fold a tag name the way the patterns compare it: one letter at a time."""
+    return ''.join(letter.lower()[:1] for letter in name)
+
+
+def _strip_blocked_elements(html):
+    """Remove each blocked element. Read the text once."""
+    closings = {}
+    for match in _BLOCKED_CLOSE.finditer(html):
+        closings.setdefault(_same_name(match.group(1)), []).append(match.span())
+    if not closings:
+        return html
+
+    next_closing = dict.fromkeys(closings, 0)
+    kept = []
+    kept_from = 0
+    pos = 0
+    while True:
+        opening = _BLOCKED_OPEN.search(html, pos)
+        if opening is None:
+            break
+        pos = opening.end()
+        name = _same_name(opening.group(1))
+        spans = closings.get(name)
+        if spans is None:
+            continue
+        # The search position only moves forward, so each list is read once.
+        index = next_closing[name]
+        while index < len(spans) and spans[index][0] < pos:
+            index += 1
+        next_closing[name] = index
+        if index == len(spans):
+            continue
+        kept.append(html[kept_from:opening.start()])
+        kept_from = pos = spans[index][1]
+    if not kept:
+        return html
+    kept.append(html[kept_from:])
+    return ''.join(kept)
+
+
 def strip_unsafe_html(html):
     """Remove raw HTML elements that could load content or navigate."""
-    previous = None
-    while previous != html:
-        previous = html
-        html = _BLOCKED_PAIRED.sub('', html)
+    for _pass in range(_ELEMENT_PASSES):
+        stripped = _strip_blocked_elements(html)
+        if stripped is html:
+            break
+        html = stripped
     # A space takes the place of each tag. With nothing in its place, the text
     # on the two sides joins: ``<me<meta>ta ...>`` becomes a new ``<meta>``.
     return _BLOCKED_SINGLE.sub(' ', html)

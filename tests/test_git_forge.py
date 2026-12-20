@@ -195,3 +195,12 @@ def test_get_forge_for_url():
     # Invalid types
     assert get_forge_for_url(None) == (None, None, None)
     assert get_forge_for_url(123) == (None, None, None)
+
+
+@pytest.mark.parametrize("name", ["git", "tig", "lazygit", "godot"])
+@pytest.mark.parametrize("suffix", ["", ".git"])
+def test_get_forge_for_url_keeps_names_ending_in_git_chars(name, suffix):
+    forge, owner, repo = get_forge_for_url(f"https://gitlab.com/group/{name}{suffix}")
+    assert isinstance(forge, GitLabForge)
+    assert owner == "group"
+    assert repo == name

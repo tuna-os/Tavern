@@ -8,7 +8,6 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, GObject
-from .backend import Package
 
 _ = gettext.gettext
 
@@ -107,22 +106,18 @@ class TavernPackageTile(Adw.Bin):
 
         if getattr(package, 'is_font', False):
             self.type_badge.set_label(_('font'))
-            self.type_badge.remove_css_class('formula-badge')
             self.type_badge.remove_css_class('cask-badge')
             self.type_badge.add_css_class('font-badge')
         elif package.pkg_type == 'cask':
             self.type_badge.set_label(_('cask'))
-            self.type_badge.remove_css_class('formula-badge')
             self.type_badge.add_css_class('cask-badge')
         elif package.pkg_type == 'flatpak':
             self.type_badge.set_label(_('flatpak'))
             self.type_badge.remove_css_class('cask-badge')
-            self.type_badge.remove_css_class('formula-badge')
             self.type_badge.add_css_class('flatpak-badge')
         else:
             self.type_badge.set_label(_('formula'))
             self.type_badge.remove_css_class('cask-badge')
-            self.type_badge.add_css_class('formula-badge')
 
         self._sync_state()
 

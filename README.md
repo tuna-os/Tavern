@@ -6,10 +6,11 @@ Tavern is a modern, fast, and beautiful Homebrew client for Linux, built with **
 
 ### Quick Install
 
-**Flatpak (Linux, recommended, with automatic updates):**
+**Flatpak from [FlatPark](https://flatpark.org/apps/org.tunaos.tavern) (Linux, recommended, with automatic updates):**
 ```bash
-flatpak remote-add --user --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install --user tuna-os org.tunaos.tavern
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark org.tunaos.tavern
 ```
 
 **Homebrew (macOS + Linux):**
@@ -188,14 +189,17 @@ prefix, reconfigure it with the prefix above before you run the script.
 
 ## 📦 Flatpak
 
-### Install from the custom OCI Remote (Recommended)
+### Install from FlatPark (Recommended)
 
-To get automatic updates directly through your software center (like GNOME Software or KDE Discover) or CLI, add the official `tuna-os` OCI remote:
+To get automatic updates directly through your software center (like GNOME Software or KDE Discover) or CLI, add the [FlatPark](https://flatpark.org) remote. Its apps use Flathub runtimes, so add Flathub too:
 
 ```bash
-flatpak remote-add --user --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install --user tuna-os org.tunaos.tavern
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark org.tunaos.tavern
 ```
+
+TunaOS no longer uses its old `tuna-os` remote (`tunaos.org/flatpak`). If you installed Tavern from it, install it again from FlatPark with `flatpak install --user --reinstall flatpark org.tunaos.tavern`.
 
 ### Install a single standalone bundle from CI
 If you prefer to install a one-off nightly build from the main branch:

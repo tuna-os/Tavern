@@ -324,6 +324,19 @@ class TestFetchReadmeThread:
         fn(*args)
         assert args[1] == 'lowercase readme'
 
+    @pytest.mark.parametrize('repo', ['git', 'tig', 'lazygit', 'godot'])
+    def test_repo_name_not_mangled(self, host, idle, monkeypatch, repo):
+        urls = []
+
+        def urlopen(req, timeout=None):
+            urls.append(req.full_url)
+            return _FakeResp(b'# readme')
+
+        monkeypatch.setattr(media_mod, 'urlopen', urlopen)
+        pkg = _pkg(homepage=f'https://github.com/o/{repo}')
+        host._fetch_readme_thread(pkg, lambda p, t: None)
+        assert urls and f'/o/{repo}/' in urls[0]
+
 
 # ─── icon fetch ───────────────────────────────────────────────────────────────
 

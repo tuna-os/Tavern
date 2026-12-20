@@ -55,7 +55,8 @@ def test_runner_requests_structured_output_and_preserves_warnings(monkeypatch):
     calls = []
     monkeypatch.setattr('tavern.brew_env.is_brew_available', lambda: True)
     result = SimpleNamespace(stdout='{"findings": [], "tier": 1}', stderr='Extra warning', returncode=0)
-    runner = lambda *args, **kwargs: calls.append((args, kwargs)) or result
+    def runner(*args, **kwargs):
+        return calls.append((args, kwargs)) or result
     assert doctor.run_doctor(runner) is result
     assert calls == [((('doctor', '--json'),), {'timeout': 60})]
 

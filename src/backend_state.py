@@ -16,6 +16,7 @@ import threading
 from gi.repository import GLib
 
 from .logging_util import get_logger, log_timing
+from .brew_commands import pin_args
 from .brew_env import build_command as _brew_cmd
 
 _log = get_logger('backend_state')
@@ -24,10 +25,16 @@ _log = get_logger('backend_state')
 class StateMixin:
     """Installed/outdated/pinned package state mixed into BrewBackend."""
 
-    def _get_installed(self):
-        """Get sets of installed formula and cask names."""
-        formulae = set()
-        casks = set()
+    def _get_installed(self, previous=None):
+        """Get sets of installed formula and cask names.
+
+        ``previous`` is an optional ``(formulae, casks)`` pair. When a
+        ``brew list`` call fails, that side keeps its previous set instead of
+        becoming empty.
+        """
+        prev_f, prev_c = previous if previous is not None else (set(), set())
+        formulae = set(prev_f)
+        casks = set(prev_c)
         try:
             with log_timing('brew list --formula', 'backend'):
                 result = subprocess.run(
@@ -37,6 +44,8 @@ class StateMixin:
             if result.returncode == 0:
                 formulae = set(result.stdout.strip().split('\n')) - {''}
                 _log.info('Installed formulae: %d', len(formulae))
+            else:
+                _log.error('brew list --formula exited %d; keeping previous', result.returncode)
         except Exception as e:
             _log.error('Failed to list installed formulae: %s', e)
 
@@ -49,6 +58,8 @@ class StateMixin:
             if result.returncode == 0:
                 casks = set(result.stdout.strip().split('\n')) - {''}
                 _log.info('Installed casks: %d', len(casks))
+            else:
+                _log.error('brew list --cask exited %d; keeping previous', result.returncode)
         except Exception as e:
             _log.error('Failed to list installed casks: %s', e)
 
@@ -88,7 +99,7 @@ class StateMixin:
                 # Parse casks
                 for item in data.get('casks', []):
                     name = item.get('name', '')
-                    if name:
+                    if name and name not in pinned and not item.get('pinned'):
                         outdated_c[name] = {
                             'pkg_type': 'cask',
                             'installed': item.get('installed_versions', [''])[0] if item.get('installed_versions') else '',
@@ -180,6 +191,9 @@ class StateMixin:
                 for name in list(self._outdated_formulae.keys()):
                     if name in pinned:
                         del self._outdated_formulae[name]
+                for name in list(self._outdated_casks.keys()):
+                    if name in pinned:
+                        del self._outdated_casks[name]
                 outdated_list = (
                     list(self._outdated_formulae.items())
                     + list(self._outdated_casks.items())
@@ -214,9 +228,9 @@ class StateMixin:
             if callback:
                 GLib.idle_add(callback, False, 'Pinning only applies to formulae and casks')
             return
-        cmd = _brew_cmd([operation, package.name])
-        _log.info('_run_pin_operation: %s', ' '.join(cmd))
         try:
+            cmd = _brew_cmd(pin_args(operation, package.name))
+            _log.info('_run_pin_operation: %s', ' '.join(cmd))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()

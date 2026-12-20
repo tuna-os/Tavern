@@ -99,6 +99,11 @@ jobs:
             --desktop-file AppDir/usr/share/applications/org.tunaos.tavern.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/org.tunaos.tavern.svg \
             --output appimage
+      - name: Launch smoke test
+        run: |
+          sudo apt-get install -y xvfb gdb
+          xvfb-run -a dbus-run-session -- \
+            tools/appimage-smoke.sh Tavern-Linux.AppImage 20
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-appimage
@@ -171,7 +176,7 @@ jobs:
           subject-checksums: dist/SHA256SUMS
           sbom-path: dist/Tavern.spdx.json
       - name: Publish one release
-        uses: softprops/action-gh-release@v3.0.4  # zizmor: ignore[superfluous-actions] replacing action-gh-release with gh would change how the release is made
+        uses: softprops/action-gh-release@v3.0.6  # zizmor: ignore[superfluous-actions] replacing action-gh-release with gh would change how the release is made
         with:
           files: dist/*
           generate_release_notes: true
@@ -202,7 +207,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          echo "Verifying $TAG reached every channel (GitHub Release, AppImage, Flatpak, macOS, Homebrew cask, Flatpak OCI)."
+          echo "Verifying $TAG reached every channel (GitHub Release, AppImage, Flatpak, macOS, Homebrew cask)."
           out=""
           for attempt in $(seq 1 60); do
             if out="$(python3 tools/check-release-parity.py --tag "$TAG" 2>&1)"; then
@@ -210,7 +215,7 @@ jobs:
               echo "Release parity verified for $TAG: every channel carries it."
               exit 0
             fi
-            echo "Attempt $attempt/60: parity not yet complete (Homebrew cask and Flatpak OCI publish async). Retrying in 20s."
+            echo "Attempt $attempt/60: parity not yet complete (the Homebrew cask publishes async). Retrying in 20s."
             echo "$out" | sed 's/^/  /'
             sleep 20
           done

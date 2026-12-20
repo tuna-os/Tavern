@@ -8,7 +8,7 @@ import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
-from gi.repository import Adw, Gio
+from gi.repository import Gio
 from .logging_util import init_logging, get_logger
 
 _log = get_logger('main')
@@ -29,7 +29,7 @@ def _load_resources():
             try:
                 # Try to load Adwaita's built-in gresources
                 # Some versions embed resources in the library
-                glib = __import__('gi.repository.GLib', fromlist=['GLib']).GLib
+                __import__('gi.repository.GLib', fromlist=['GLib']).GLib
                 # This forces the library to initialize its resources
                 import ctypes
                 ctypes.CDLL(lib_path, mode=ctypes.RTLD_GLOBAL)

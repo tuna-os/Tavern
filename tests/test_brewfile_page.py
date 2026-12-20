@@ -236,6 +236,34 @@ def test_brewfile_page_empty_load(tmp_path, monkeypatch):
     page._on_remove_all_clicked(None)
 
 
+def test_brewfile_that_the_review_cannot_show_is_not_opened(tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    backend = BrewBackend()
+    task_manager = TaskManager(backend)
+    confirmations = []
+    queued = []
+    monkeypatch.setattr('tavern.brewfile_page.show_command', lambda *a, **kw: confirmations.append(kw))
+    monkeypatch.setattr(task_manager, 'submit_command', lambda *a, **kw: queued.append((a, kw)))
+
+    page = TavernBrewfilePage()
+    page.set_backend_and_manager(backend, task_manager)
+    monkeypatch.setattr(page, 'get_root', Gtk.Window)
+
+    brewfile = tmp_path / 'team.Brewfile'
+    brewfile.write_bytes(b'brew "git"\n# tools \x00\nsystem "true"\n')
+    page.load_brewfile(str(brewfile))
+
+    assert page._document is None
+    assert page.parsed_data is None
+    assert 'U+0000' in page.source_notice.get_label()
+    page._on_install_all_clicked(None)
+    page._show_dependencies(None)
+    page._show_source(None)
+    page._on_remove_all_clicked(None)
+    assert confirmations == []
+    assert queued == []
+
+
 @pytest.mark.parametrize('app_id', [
     'org.example.App/../../other?x=1',
     'org.example.App extra',

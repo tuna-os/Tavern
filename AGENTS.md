@@ -83,7 +83,43 @@ build.
 
 ## Publishing paths
 
-`publish-flatpak.yml` calls the shared `tuna-os/.github` publisher.
-There are no local index writers. Change the shared implementation for index
-fixes. `prod` must remain an ancestor of `main` so promotion can fast-forward.
+`publish-flatpak.yml` calls the shared `tuna-os/.github` publisher with
+`publish: false` (#431). It builds the Flatpak from `prod` only as a check.
+It pushes no image and updates no index: TunaOS no longer uses the old `tuna-os` remote,
+and Tavern ships on FlatPark. There are no local index writers.
+`prod` must remain an ancestor of `main` so promotion can fast-forward.
 Preserve production-only commits by a merge into `main`; never force-push prod.
+
+One job outside this repository still publishes the package. The daily `Build Flatpaks` workflow
+in `tuna-os/docs` (`.github/workflows/build-flatpaks.yml`, 06:00 UTC) checks
+out Tavern `main`, builds it, and pushes `ghcr.io/tuna-os/tavern:latest`.
+Its `Deploy Flatpak Index` job then updates the index of the old `tuna-os`
+remote. That job does not go through `prod`. The `org.flatpak.subject` label
+of its image names a `tuna-os/docs` commit, not a Tavern commit.
+
+## Working alongside Hive
+
+This repository is worked by Hive, an automated agent fleet that claims
+issues labelled `stage/010-actionable` + `approved-direction`. If you are
+an agent that is not Hive, feed and unblock that pipeline rather than
+running a parallel one. Canonical guidance:
+<https://github.com/tuna-os/.github/blob/main/AGENTS.md#working-alongside-hive>
+
+- Don't implement or open a PR covering a `stage/010-actionable` +
+  `approved-direction` issue unless James explicitly directs you to;
+  skip anything with a live `hive:claim`, `stage/020-claimed`, or
+  `stage/030-pr-in-progress`.
+- Shape Hive-ready issues (problem, evidence, scope, acceptance
+  checklist) instead of writing parallel PRs, and never add
+  `approved-direction` to your own filings — that is a human signal.
+- An open PR covering an issue locks Hive out of it
+  (`stage/040-covered-by-pr`), even if red or abandoned: land promptly
+  or close it and release the issue. Resolve review threads promptly.
+- Be CI-light: never re-run a full suite to check greenness (cancelled
+  ≠ failed), don't push no-op branch updates, batch related changes.
+- Label honestly (`epic` is never-claim; `stage/045-needs-decision`
+  parks for a maintainer ruling) and don't strip Hive's `stage/*`,
+  `agent/*`, or `hive/*` labels.
+- Security-sensitive work (auth, crypto, canonicalisation,
+  account-recovery, sec-check findings) stays human-gated: shape the
+  issue, flag the risk, and stop.

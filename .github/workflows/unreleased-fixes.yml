@@ -1,0 +1,69 @@
+name: Unreleased fixes
+
+# Fails when a security fix has been on main for more than 7 days and no
+# release carries it.
+#
+# A release is cut only when a maintainer raises the version in meson.build
+# (docs/RELEASING.md); tag.yml then tags and release.yml publishes. The
+# FlatPark package, the AppImage, the Flatpak bundle, the macOS archive and
+# the Homebrew cask all carry one numbered release, so between releases a
+# merged security fix reaches no user, and nothing says that a release is
+# due. This check is the reminder. It reads commit titles and tags, runs
+# nothing from the tree, and releases nothing.
+#
+# The script and its tests live in tuna-os/gtk-office-suite (tools/release),
+# where the check was accepted for every publishing repository
+# (tuna-os/gtk-office-suite#2808). It is fetched at a pinned commit; move the
+# pin by hand when the script changes there.
+
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  unreleased-fixes:
+    name: Security fixes waiting for a release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # reads the history and the tags; no write scope, no secret
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          # The check reads the history and the tags; it refuses a shallow clone.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the release check
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/gtk-office-suite
+          ref: b0bff11b87e0166f70fcdc1d56ae620f90258675
+          path: .release-check
+          sparse-checkout: tools/release
+          persist-credentials: false
+
+      - name: Fail when a merged security fix has waited over 7 days for a release
+        # A fix counts when its title starts with fix(security), or starts
+        # with fix, build or chore and names an advisory (GHSA-, CVE-) or
+        # carries Renovate's [security] mark.
+        #
+        # Only commits that change what a release ships count. The builds
+        # take src, data, po, packaging, the Meson files, the Flatpak
+        # manifest and run.sh, so the list is everything except the paths
+        # that no build reads.
+        run: |
+          python3 .release-check/tools/release/check_unreleased_security_fixes.py \
+            --subject '^(fix\(security\)|(fix|build|chore)(\([a-z0-9-]+\))?: .*((GHSA|CVE)-[0-9a-z]|\[security\]))' \
+            --path . \
+            --path ':(exclude).github' --path ':(exclude)docs' --path ':(exclude)*.md' \
+            --path ':(exclude)tests' --path ':(exclude)tools' --path ':(exclude)scripts' \
+            --path ':(exclude)changelog.d'

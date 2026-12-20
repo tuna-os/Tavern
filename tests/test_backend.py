@@ -4,11 +4,26 @@
 import json
 import os
 import textwrap
+import time
 
 import pytest
 
 from gi.repository import GLib, GObject
 from tavern.backend import Package, BrewBackend, _brew_cmd, _is_flatpak, _find_brew, _ico_to_png
+
+
+def _iterate_until(done, timeout=10.0):
+    """Run the real default main context until done() is true or timeout.
+
+    Returns as soon as done() holds; callers assert on the outcome, so a
+    callback that never arrives still fails the test.
+    """
+    ctx = GLib.MainContext.default()
+    deadline = time.monotonic() + timeout
+    while not done() and time.monotonic() < deadline:
+        ctx.iteration(False)
+        time.sleep(0.005)
+    return done()
 
 
 class MockCompletedProcess:
@@ -122,9 +137,9 @@ class TestPackageAnalytics:
 
 class TestBrewBackend:
     def test_init_creates_cache_dir(self, tmp_path, monkeypatch):
-        cache_dir = str(tmp_path / 'cache')
+        str(tmp_path / 'cache')
         monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
-        backend = BrewBackend()
+        BrewBackend()
         expected = os.path.join(str(tmp_path), 'tavern')
         assert os.path.isdir(expected)
 
@@ -247,6 +262,45 @@ class TestBrewBackend:
         assert emitted
         emitted_map = dict(emitted[-1])
         assert emitted_map['codex']['pkg_type'] == 'cask'
+
+    def _run_check_outdated(self, backend, monkeypatch, data):
+        monkeypatch.setattr(
+            'tavern.backend.subprocess.run',
+            lambda *a, **kw: MockCompletedProcess(0, json.dumps(data)),
+        )
+        monkeypatch.setattr('tavern.backend.GLib.idle_add', lambda func, *a: func(*a))
+        emitted = []
+        backend.connect('outdated-changed', lambda _b, d: emitted.append(d))
+        backend._check_outdated()
+        return emitted
+
+    def test_check_outdated_skips_cask_flagged_pinned(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        data = {'formulae': [], 'casks': [
+            {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+             'current_version': '2.0', 'pinned': True, 'pinned_version': '1.0'},
+            {'name': 'other-cask', 'installed_versions': ['1'],
+             'current_version': '2', 'pinned': False},
+        ]}
+        emitted = self._run_check_outdated(backend, monkeypatch, data)
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
+        assert 'tavernprobe-cask' not in dict(emitted[-1])
+
+    def test_check_outdated_skips_cask_in_pinned_set(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._pinned = {'tavernprobe-cask'}
+        data = {'formulae': [], 'casks': [
+            {'name': 'tavernprobe-cask', 'installed_versions': ['1.0'],
+             'current_version': '2.0'},
+            {'name': 'other-cask', 'installed_versions': ['1'],
+             'current_version': '2'},
+        ]}
+        self._run_check_outdated(backend, monkeypatch, data)
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
 
 
 # ─── Brewfile parsing ────────────────────────────────────────────────────────
@@ -428,7 +482,8 @@ class TestIcoToPng:
 
     def test_embedded_png_passthrough(self):
         """If the ICO wraps a PNG, we should get that PNG back verbatim."""
-        import struct as s, zlib
+        import struct as s
+        import zlib
         def _make_png(w, h):
             def chunk(ctype, data):
                 c = ctype + data
@@ -481,7 +536,8 @@ class TestIcoToPng:
 
     def test_picks_largest_entry(self):
         """When multiple entries exist, the largest should be chosen."""
-        import struct as s, zlib
+        import struct as s
+        import zlib
         def _make_png(w, h):
             def chunk(ctype, data):
                 c = ctype + data
@@ -569,11 +625,7 @@ class TestBrewBackendExtensions:
         backend.fetch_popular_taps_async(cb)
         
         # Yield to GLib main loop to process callback
-        import time
-        start = time.time()
-        while not callback_called and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(callback_called))
             
         assert len(callback_called) == 1
         assert callback_called[0] == cached_taps
@@ -597,11 +649,7 @@ class TestBrewBackendExtensions:
             
         backend.tap_async("custom/tap", cb)
         
-        import time
-        start = time.time()
-        while not callback_args and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(callback_args))
             
         assert len(callback_args) == 1
         assert callback_args[0][0] is True
@@ -698,19 +746,13 @@ class TestBrewBackendExtensions:
         results = []
         backend.update_tap_async('foo/bar', lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results and results[0][0] is True
         assert any(c[:3] == ['git', '-C', str(tap_path)] and 'pull' in c
                    for c in observed)
         # Reload happens on a background thread; wait briefly for it.
-        start = time.time()
-        while not reload_called and time.time() - start < 1.0:
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(reload_called))
         assert reload_called
 
     def test_update_tap_unknown_tap_reports_failure(self, tmp_path, monkeypatch):
@@ -722,11 +764,7 @@ class TestBrewBackendExtensions:
         backend.update_tap_async('nope/missing',
                                  lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results == [(False, 'Tap nope/missing not installed')]
 
@@ -803,11 +841,7 @@ class TestBrewBackendExtensions:
         backend.pin_async(pkg, lambda ok, msg: results.append(('pin', ok)))
         backend.unpin_async(pkg, lambda ok, msg: results.append(('unpin', ok)))
 
-        import time
-        start = time.time()
-        while len(results) < 2 and time.time() - start < 2.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: len(results) >= 2)
 
         # pin_async/unpin_async run on separate daemon threads and fire their
         # callbacks via GLib.idle_add — completion order is not guaranteed by
@@ -830,11 +864,7 @@ class TestBrewBackendExtensions:
         results = []
         backend.pin_async(flatpak_pkg, lambda ok, msg: results.append((ok, msg)))
 
-        import time
-        start = time.time()
-        while not results and time.time() - start < 1.0:
-            GLib.MainContext.default().iteration(False)
-            time.sleep(0.01)
+        _iterate_until(lambda: bool(results))
 
         assert results == [(False, 'Pinning only applies to formulae and casks')]
         assert called == []  # subprocess.run should not have been invoked
@@ -866,6 +896,32 @@ class TestBrewBackendExtensions:
         assert not backend.is_pinned('fd')
         assert 'ripgrep' not in backend._outdated_formulae
         assert 'fd' in backend._outdated_formulae
+
+    def test_load_pinned_filters_outdated_casks(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+        backend = BrewBackend()
+        backend._outdated_formulae = {}
+        backend._outdated_casks = {
+            'tavernprobe-cask': {'installed': '1.0', 'latest': '2.0'},
+            'other-cask': {'installed': '1', 'latest': '2'},
+        }
+
+        class _R:
+            returncode = 0
+            stdout = 'tavernprobe-cask\n'
+            stderr = ''
+        monkeypatch.setattr('subprocess.run', lambda *a, **kw: _R())
+        monkeypatch.setattr('tavern.backend_state._brew_cmd', lambda args: ['brew'] + args)
+        monkeypatch.setattr(GLib, 'idle_add',
+                            lambda fn, *a, **kw: (fn(*a, **kw), False)[1])
+        emitted = []
+        backend.connect('outdated-changed', lambda _b, d: emitted.append(d))
+
+        backend._load_pinned()
+
+        assert 'tavernprobe-cask' not in backend._outdated_casks
+        assert 'other-cask' in backend._outdated_casks
+        assert 'tavernprobe-cask' not in dict(emitted[-1])
 
     def test_load_all_async_full_flow(self, tmp_path, monkeypatch):
         monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

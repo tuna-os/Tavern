@@ -1,0 +1,1 @@
+Keep the window in operation when a README or the home page of a package contains thousands of tag or image openings that do not close. Tavern now reads such text one time, and a test holds a time budget for each parser of outside text.

@@ -11,9 +11,10 @@ from urllib.request import Request, urlopen
 from gi.repository import GLib
 
 from .cache_policy import POPULAR_TAPS_TTL
-from .logging_util import get_logger, log_timing
+from .logging_util import get_logger
 from .package import Package
 from .tap_metadata import parse_cask_file, parse_formula_file
+from .brew_commands import tap_args, tap_info_args, trust_args
 from .brew_env import build_command as _brew_cmd
 
 _log = get_logger('taps')
@@ -25,6 +26,12 @@ GITHUB_TAP_SEARCH_URL = (
 
 # Core taps served by the public API — never need to appear in the "Add" list
 _CORE_TAPS = frozenset({'homebrew/core', 'homebrew/cask'})
+
+
+def git_tap_args(path, *args):
+    """``git -C <path> ...`` for a tap checkout. The path is made absolute, so a
+    leading '-' or '@' in it cannot be read as an option."""
+    return ['git', '-C', os.path.abspath(str(path)), *args]
 
 
 def _read_trusted_taps(timeout):
@@ -45,6 +52,38 @@ def _read_trusted_taps(timeout):
     return None
 
 
+def _tap_formula_dir(tap_path):
+    """Homebrew's formula_dir: the first of Formula/, HomebrewFormula/ and the
+    tap root that exists. Returns (dir, recursive); the root is read flat."""
+    for name in ('Formula', 'HomebrewFormula'):
+        d = os.path.join(tap_path, name)
+        if os.path.isdir(d):
+            return d, True
+    return tap_path, False
+
+
+def _tap_rb_files(directory, recursive):
+    """Sorted paths of the .rb files in directory (recursively if asked),
+    skipping hidden files and directories."""
+    out = []
+    if not os.path.isdir(directory):
+        return out
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return out
+    for name in names:
+        if name.startswith('.'):
+            continue
+        path = os.path.join(directory, name)
+        if os.path.isdir(path):
+            if recursive:
+                out.extend(_tap_rb_files(path, True))
+        elif name.endswith('.rb'):
+            out.append(path)
+    return out
+
+
 class TapsMixin:
     """Tap-related behavior mixed into BrewBackend."""
 
@@ -57,6 +96,7 @@ class TapsMixin:
         brew_repo_candidates = [
             '/home/linuxbrew/.linuxbrew/Homebrew',
             '/var/home/linuxbrew/.linuxbrew/Homebrew',
+            os.path.expanduser('~/.linuxbrew/Homebrew'),
             '/opt/homebrew',
             '/usr/local/Homebrew'
         ]
@@ -76,9 +116,11 @@ class TapsMixin:
         try:
             for user in os.listdir(taps_dir):
                 user_dir = os.path.join(taps_dir, user)
-                if not os.path.isdir(user_dir): continue
+                if not os.path.isdir(user_dir):
+                    continue
                 for repo in os.listdir(user_dir):
-                    if not repo.startswith('homebrew-'): continue
+                    if not repo.startswith('homebrew-'):
+                        continue
                     repo_dir = os.path.join(user_dir, repo)
                     tap_name = f'{user}/{repo[9:]}'
                     tap_list.append({'name': tap_name, 'path': repo_dir})
@@ -129,45 +171,39 @@ class TapsMixin:
             tap_pkgs = []
 
             # ── Formulae ─────────────────────────────────────────────────────
-            formula_dir = os.path.join(tap_path, 'Formula')
-            if os.path.isdir(formula_dir):
-                for fname in os.listdir(formula_dir):
-                    if not fname.endswith('.rb'):
-                        continue
-                    pkg_name = fname[:-3]  # strip .rb
-                    if pkg_name in existing_formula_names:
-                        continue
-                    data = self._minimal_formula_data_from_rb(
-                        os.path.join(formula_dir, fname), tap_name, pkg_name
-                    )
-                    if data:
-                        data.setdefault('tap', tap_name)
-                        pkg = Package(data, 'formula', self._installed_formulae)
-                        new_formulae.append(pkg)
-                        existing_formula_names.add(pkg_name)
-                        tap_pkgs.append(pkg)
+            formula_dir, recursive = _tap_formula_dir(tap_path)
+            for rb_path in _tap_rb_files(formula_dir, recursive):
+                pkg_name = os.path.basename(rb_path)[:-3]  # strip .rb
+                if pkg_name in existing_formula_names:
+                    continue
+                data = self._minimal_formula_data_from_rb(
+                    rb_path, tap_name, pkg_name
+                )
+                if data:
+                    data.setdefault('tap', tap_name)
+                    pkg = Package(data, 'formula', self._installed_formulae)
+                    new_formulae.append(pkg)
+                    existing_formula_names.add(pkg_name)
+                    tap_pkgs.append(pkg)
 
             # ── Casks ─────────────────────────────────────────────────────────
             for cask_dir_name in ('Casks', 'cask'):
                 cask_dir = os.path.join(tap_path, cask_dir_name)
-                if os.path.isdir(cask_dir):
-                    for fname in os.listdir(cask_dir):
-                        if not fname.endswith('.rb'):
+                for rb_path in _tap_rb_files(cask_dir, True):
+                    pkg_name = os.path.basename(rb_path)[:-3]
+                    if pkg_name in existing_cask_names:
+                        continue
+                    data = self._minimal_cask_data_from_rb(
+                        rb_path, tap_name, pkg_name
+                    )
+                    if data:
+                        if is_linux and 'macos' in data.get('depends_on', {}):
                             continue
-                        pkg_name = fname[:-3]
-                        if pkg_name in existing_cask_names:
-                            continue
-                        data = self._minimal_cask_data_from_rb(
-                            os.path.join(cask_dir, fname), tap_name, pkg_name
-                        )
-                        if data:
-                            if is_linux and 'macos' in data.get('depends_on', {}):
-                                continue
-                            data.setdefault('tap', tap_name)
-                            pkg = Package(data, 'cask', self._installed_casks)
-                            new_casks.append(pkg)
-                            existing_cask_names.add(pkg_name)
-                            tap_pkgs.append(pkg)
+                        data.setdefault('tap', tap_name)
+                        pkg = Package(data, 'cask', self._installed_casks)
+                        new_casks.append(pkg)
+                        existing_cask_names.add(pkg_name)
+                        tap_pkgs.append(pkg)
 
             if tap_pkgs:
                 tap_packages[tap_name] = tap_pkgs
@@ -305,7 +341,7 @@ class TapsMixin:
     def _trust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                _brew_cmd(['trust', '--tap', tap_name]),
+                _brew_cmd(trust_args('trust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -330,7 +366,7 @@ class TapsMixin:
     def _untrust_tap_thread(self, tap_name, callback):
         try:
             result = subprocess.run(
-                _brew_cmd(['untrust', '--tap', tap_name]),
+                _brew_cmd(trust_args('untrust', tap_name)),
                 capture_output=True, text=True, timeout=30,
             )
             success = result.returncode == 0
@@ -360,7 +396,7 @@ class TapsMixin:
             # Prefer brew tap-info for installed taps (gives per-tap detail)
             try:
                 result = subprocess.run(
-                    _brew_cmd(['tap-info', '--json=v1', tap_name]),
+                    _brew_cmd(tap_info_args(tap_name)),
                     capture_output=True, text=True, timeout=10,
                 )
                 if result.returncode == 0:
@@ -397,9 +433,9 @@ class TapsMixin:
         thread.start()
 
     def _run_tap_operation(self, operation, tap_name, callback=None):
-        cmd = _brew_cmd([operation, tap_name])
         _log.info('_run_tap_operation: %s %s', operation, tap_name)
         try:
+            cmd = _brew_cmd(tap_args(operation, tap_name))
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
             success = result.returncode == 0
             msg = (result.stdout + result.stderr).strip()
@@ -433,19 +469,19 @@ class TapsMixin:
         meta = {}
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'config', '--get', 'remote.origin.url'],
+                git_tap_args(path, 'config', '--get', 'remote.origin.url'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['remote_url'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'rev-parse', '--short', 'HEAD'],
+                git_tap_args(path, 'rev-parse', '--short', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
                 meta['head_rev'] = r.stdout.strip()
             r = subprocess.run(
-                ['git', '-C', path, 'log', '-1', '--format=%cI', 'HEAD'],
+                git_tap_args(path, 'log', '-1', '--format=%cI', 'HEAD'),
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0:
@@ -475,7 +511,7 @@ class TapsMixin:
             return
         try:
             r = subprocess.run(
-                ['git', '-C', path, 'pull', '--ff-only'],
+                git_tap_args(path, 'pull', '--ff-only'),
                 capture_output=True, text=True, timeout=120,
             )
             success = r.returncode == 0

@@ -106,6 +106,7 @@ def _find_brew():
 
     candidates = [
         '/home/linuxbrew/.linuxbrew/bin/brew',
+        os.path.expanduser('~/.linuxbrew/bin/brew'),
         '/opt/homebrew/bin/brew',
         '/usr/local/bin/brew',
     ]
@@ -257,6 +258,8 @@ def build_terminal_install_argv(terminal_bin, install_cmd=None, *,
     """
     if not terminal_bin:
         return None
+    if terminal_bin[0] in '-@':
+        raise ValueError('Invalid terminal emulator')
     in_flatpak = IN_FLATPAK if in_flatpak is None else in_flatpak
     if install_cmd is None:
         install_cmd = build_homebrew_install_command(in_flatpak=False)

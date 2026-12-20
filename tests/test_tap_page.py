@@ -103,8 +103,6 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     ]))
     monkeypatch.setattr(backend, 'check_tap_trust_async', lambda name, cb: cb(True))
     
-    tapped_name = None
-    untapped_name = None
     monkeypatch.setattr(backend, 'tap_async', lambda name, cb: setattr(backend, '_tap_cb', (name, cb)))
     monkeypatch.setattr(backend, 'untap_async', lambda name, cb: setattr(backend, '_untap_cb', (name, cb)))
     
@@ -178,7 +176,6 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     # 1. response is cancel (should do nothing)
     page._on_add_dialog_response(None, 'cancel', lambda: 'test/tap')
     # 2. response is add, invalid name
-    invalid_called = False
     page.connect('tap-operation', lambda page, msg: setattr(page, '_last_op', msg))
     page._on_add_dialog_response(None, 'add', lambda: 'invalid_tap_name')
     assert 'Invalid' in page._last_op
