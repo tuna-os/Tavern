@@ -150,7 +150,7 @@ def test_search_results_keep_relevance_order(monkeypatch):
     exact = Package({'name': 'git', 'desc': 'vcs'}, 'formula')
     page._on_search_results('git', [exact] + early)
     first = page.results_flow.get_first_child().get_child()
-    assert first.package.name == 'git'
+    assert first._package.name == 'git'
     n, c = 0, page.results_flow.get_first_child()
     while c:
         n += 1
