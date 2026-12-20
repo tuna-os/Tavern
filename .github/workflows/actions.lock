@@ -26,7 +26,10 @@ workflows:
         - 'tuna-os/.github@main'
     '.github/workflows/screenshots.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
+        - 'flatpak/flatpak-github-actions@v6.8'
+        - 'tuna-os/.github@main'
         - 'tuna-os/flatpak-index@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8'
     '.github/workflows/tag.yml':
         - 'actions/checkout@v7.0.1'

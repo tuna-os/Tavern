@@ -197,3 +197,49 @@ def test_cli_roundtrip(tmp_path, capsys):
             '--bundle-sha256', BUNDLE]
     assert ve.main(args) == 0
     assert ve.main(args[:-1] + ['f' * 64]) == 1
+
+
+# --- receipt subcommand: build with the CLI, feed to verify ---------------
+
+def cli_receipt(tmp_path, lane, write_state=True):
+    (tmp_path / 'main-window.png').write_bytes(ve.PNG_MAGIC + b'frame')
+    state = tmp_path / 'state.json'
+    if write_state:
+        state.write_text(json.dumps({
+            'readback': True, 'window_owner': APP, 'screen': 'main',
+            'brew_available': False, 'brew_missing_banner_revealed': True,
+            'no_homebrew_message': True}))
+    argv = ['receipt', '--lane', lane, '--scenario', 'no-homebrew',
+            '--out-dir', str(tmp_path), '--state-file', str(state),
+            '--run-id', '7', '--run-attempt', '1',
+            '--ref', 'app/org.tunaos.tavern/x86_64/stable',
+            '--commit', 'c0ffee', '--runtime', 'org.gnome.Platform/x86_64/50',
+            '--cleanup']
+    if lane == 'candidate-build':
+        argv += ['--source-sha', SHA, '--bundle-sha256', BUNDLE]
+    else:
+        argv += ['--remote', 'flatpark']
+    assert ve.main(argv) == 0
+    return json.loads((tmp_path / 'receipt.json').read_text())
+
+
+def cli_expect(lane):
+    return {'lane': lane, 'scenario': 'no-homebrew', 'run_id': '7',
+            'run_attempt': '1', 'app_id': APP,
+            'runtime': 'org.gnome.Platform/x86_64/50',
+            'source_sha': SHA, 'bundle_sha256': BUNDLE}
+
+
+@pytest.mark.parametrize('lane', ve.LANES)
+def test_cli_receipt_positive_control(tmp_path, lane):
+    receipt = cli_receipt(tmp_path, lane)
+    assert (tmp_path / 'manifest.json').is_file()
+    assert ve.verify(receipt, tmp_path, expect=cli_expect(lane)) == []
+
+
+@pytest.mark.parametrize('lane', ve.LANES)
+def test_cli_receipt_missing_state_file_fails_verify(tmp_path, lane):
+    receipt = cli_receipt(tmp_path, lane, write_state=False)
+    assert receipt['state'] == {}
+    failures = ve.verify(receipt, tmp_path, expect=cli_expect(lane))
+    assert any('readback' in f for f in failures), failures

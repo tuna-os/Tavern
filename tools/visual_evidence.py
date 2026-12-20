@@ -19,6 +19,8 @@ failures, and an empty list is the only passing outcome.
 import argparse
 import hashlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -172,9 +174,98 @@ def verify(receipt, out_dir, *, expect):
     return bad
 
 
+def flatpak_info(app_id, option):
+    """One ``flatpak info --user --show-*`` value, or UNKNOWN."""
+    try:
+        out = subprocess.run(
+            ['flatpak', 'info', '--user', option, app_id],
+            capture_output=True, text=True, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return UNKNOWN
+    return out.stdout.strip() or UNKNOWN
+
+
+def read_state(path):
+    """Return (state, failures). Never synthesizes: a gap stays a gap."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}, ['app-state readback file missing or unreadable']
+    if not isinstance(data, dict):
+        return {}, ['app-state readback is not an object']
+    return data, []
+
+
+def write_receipt(args):
+    out_dir = Path(args.out_dir)
+    candidate = args.lane == 'candidate-build'
+    state, failures = read_state(args.state_file)
+    failures += args.failure or []
+
+    def info(value, option):
+        return value or flatpak_info(args.app_id, option)
+
+    artifact = {
+        'app_id': args.app_id,
+        'ref': info(args.ref, '--show-ref'),
+        'app_commit': info(args.commit, '--show-commit'),
+        'runtime': info(args.runtime, '--show-runtime'),
+        'runtime_commit': args.runtime_commit or UNKNOWN,
+        'architecture': args.arch or UNKNOWN,
+        'source': 'bundle' if candidate else 'remote',
+    }
+    if candidate:
+        artifact['bundle_sha256'] = args.bundle_sha256 or UNKNOWN
+        source = {'binding': 'bundle-built-from-commit',
+                  'commit': args.source_sha or UNKNOWN}
+    else:
+        artifact['remote'] = args.remote or UNKNOWN
+        source = {'binding': UNKNOWN}
+    receipt = build_receipt(
+        lane=args.lane, scenario=args.scenario,
+        run={'id': args.run_id, 'attempt': args.run_attempt},
+        artifact=artifact, source=source,
+        environment={'capture_action': args.capture_action_rev or UNKNOWN,
+                     'runner': args.runner or UNKNOWN},
+        state=state, out_dir=out_dir, failures=failures,
+        cleanup={'completed': bool(args.cleanup)},
+    )
+    (out_dir / 'receipt.json').write_text(
+        json.dumps(receipt, indent=2, sort_keys=True) + '\n')
+    manifest = {name: sha256_file(out_dir / name)
+                for name in sorted(p.name for p in out_dir.iterdir()
+                                   if p.is_file() and p.name != 'manifest.json')}
+    (out_dir / 'manifest.json').write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    print(f'wrote {out_dir / "receipt.json"}')
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('receipt', help='write receipt.json and manifest.json')
+    r.add_argument('--lane', required=True, choices=LANES)
+    r.add_argument('--scenario', required=True, choices=sorted(SCENARIOS))
+    r.add_argument('--out-dir', required=True)
+    r.add_argument('--state-file', required=True)
+    r.add_argument('--app-id', default='org.tunaos.tavern')
+    r.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''))
+    r.add_argument('--run-attempt',
+                   default=os.environ.get('GITHUB_RUN_ATTEMPT', ''))
+    r.add_argument('--ref', help='default: flatpak info --show-ref')
+    r.add_argument('--commit', help='default: flatpak info --show-commit')
+    r.add_argument('--runtime', help='default: flatpak info --show-runtime')
+    r.add_argument('--runtime-commit')
+    r.add_argument('--arch')
+    r.add_argument('--remote')
+    r.add_argument('--capture-action-rev')
+    r.add_argument('--runner')
+    r.add_argument('--source-sha')
+    r.add_argument('--bundle-sha256')
+    r.add_argument('--failure', action='append')
+    r.add_argument('--cleanup', action='store_true',
+                   help='owned cleanup completed')
     v = sub.add_parser('verify', help='verify a receipt against expectations')
     v.add_argument('--receipt', required=True)
     v.add_argument('--out-dir', required=True)
@@ -187,6 +278,8 @@ def main(argv=None):
     v.add_argument('--source-sha')
     v.add_argument('--bundle-sha256')
     args = parser.parse_args(argv)
+    if args.cmd == 'receipt':
+        return write_receipt(args)
     receipt = json.loads(Path(args.receipt).read_text())
     expect = {
         'lane': args.lane, 'scenario': args.scenario,

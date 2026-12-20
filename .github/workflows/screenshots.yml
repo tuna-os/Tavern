@@ -1,13 +1,22 @@
 name: Screenshots
 
-# Photographs the app as it actually ships: installs the published Flatpak
-# from FlatPark and captures that. No build, and the image shows the
-# artifact users install, so a packaging regression surfaces as a broken
-# screenshot rather than only as a bug report.
+# Visual evidence for #315, in two lanes that never stand in for each other:
+#   published-artifact  the Flatpak users install today (source binding unknown)
+#   candidate-build     a bundle built from this commit, installed from that
+#                       bundle, never from a remote
+# Each lane captures into a fresh per-run directory, writes a receipt and runs
+# tools/visual_evidence.py verify. Nothing is committed back; docs/screenshots/
+# is not touched. See docs/VISUAL_EVIDENCE.md. The lanes are independent jobs:
+# one failing does not stop the other.
 on:
   pull_request:
     paths:
-      - "data/org.tunaos.tavern.metainfo.xml.in"
+      - "src/**"
+      - "data/**"
+      - "po/**"
+      - "org.tunaos.tavern.json"
+      - "meson.build"
+      - "tools/visual_evidence.py"
       - ".github/workflows/screenshots.yml"
   workflow_dispatch:
 
@@ -19,10 +28,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  capture:
+  published-artifact:
     # Not a container: Flatpak needs bubblewrap, which wants privileges the
     # job container does not have.
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -44,21 +55,227 @@ jobs:
             flatpark https://dl.flatpark.org/flatpark.flatpakrepo
           flatpak install --user -y flatpark org.tunaos.tavern
           flatpak info --user org.tunaos.tavern
+          mkdir -p "$RUNNER_TEMP/evidence/published-artifact"
 
-      - uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+      - name: Capture
+        id: capture
+        uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
         with:
           # --socket=x11 so the sandbox can see the Xvfb the action started.
-          # Homebrew is absent on the runner, so this shows whatever Tavern
-          # does with no brew present -- which is exactly what needs looking
-          # at before any of it is published.
-          command: flatpak run --user --socket=x11 org.tunaos.tavern
+          # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
+          # verifier checks app state and not just a PNG.
+          command: >-
+            flatpak run --user --socket=x11
+            --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/published-artifact/state.json
+            --filesystem=${{ runner.temp }}/evidence/published-artifact
+            org.tunaos.tavern
           name: main-window
-          out-dir: docs/screenshots
+          out-dir: ${{ runner.temp }}/evidence/published-artifact
           settle: "15"
+
+      - name: Clean up the app
+        id: cleanup
+        if: always()
+        run: |
+          flatpak kill org.tunaos.tavern || true
+          if flatpak ps --columns=application | grep -qx org.tunaos.tavern; then
+            echo "::error::org.tunaos.tavern is still running"
+            exit 1
+          fi
+
+      - name: Build receipt
+        if: always()
+        env:
+          OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
+          CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+          RUNNER_IMAGE: ${{ env.ImageOS }}-${{ env.ImageVersion }}
+        run: |
+          mkdir -p "$OUT_DIR"
+          args=()
+          if [ "$CAPTURE_OUTCOME" != success ]; then
+            args+=(--failure "capture step $CAPTURE_OUTCOME")
+          fi
+          if [ "$CLEANUP_OUTCOME" = success ]; then
+            args+=(--cleanup)
+          fi
+          python3 tools/visual_evidence.py receipt \
+            --lane published-artifact --scenario no-homebrew \
+            --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
+            --arch "$(uname -m)" --runner "$RUNNER_IMAGE" \
+            --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
+            --remote flatpark \
+            "${args[@]}"
+
+      - name: Verify receipt
+        if: always()
+        env:
+          OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
+        run: |
+          python3 tools/visual_evidence.py verify \
+            --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
+            --lane published-artifact --scenario no-homebrew \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --runtime org.gnome.Platform/x86_64/50
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.
       - uses: actions/upload-artifact@v7.0.2
+        if: always()
         with:
-          name: screenshots
-          path: docs/screenshots/
+          name: screenshots-published-artifact
+          path: ${{ runner.temp }}/evidence/published-artifact/
+          if-no-files-found: warn
+
+  candidate-build:
+    name: candidate-build (bundle)
+    runs-on: ubuntu-latest
+    # --privileged is required by flatpak-builder itself (bubblewrap needs it
+    # to create sandboxes inside the container), as in flatpak.yml. This job
+    # only builds a CI artifact and needs nothing beyond read access.
+    permissions:
+      contents: read
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    outputs:
+      bundle_sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the image's Flatpak installations updatable
+        uses: tuna-os/.github/.github/actions/flatpak-copy-up@main
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6.8
+        with:
+          bundle: Tavern-Candidate.flatpak
+          manifest-path: org.tunaos.tavern.json
+          cache-key: flatpak-builder-${{ github.sha }}
+
+      - name: Record the bundle digest
+        id: digest
+        run: |
+          sha256sum Tavern-Candidate.flatpak
+          echo "sha256=$(sha256sum Tavern-Candidate.flatpak | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: tavern-candidate-bundle
+          path: Tavern-Candidate.flatpak
+
+  candidate-capture:
+    name: candidate-capture (candidate-build lane)
+    needs: candidate-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUNDLE_SHA256: ${{ needs.candidate-build.outputs.bundle_sha256 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: tavern-candidate-bundle
+          path: ${{ runner.temp }}/bundle
+
+      - name: Install the candidate bundle
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bundle/Tavern-Candidate.flatpak"
+          echo "$BUNDLE_SHA256  $bundle" | sha256sum --check -
+          # Only Flathub, for the runtime. There is no FlatPark remote, so
+          # the published app cannot be installed or fall back in.
+          flatpak remote-add --user --if-not-exists \
+            flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//50
+          flatpak install --user -y --bundle "$bundle"
+          flatpak info --user org.tunaos.tavern
+          origin="$(flatpak info --user --show-origin org.tunaos.tavern)"
+          if [ "$origin" = flathub ] || [ "$origin" = flatpark ]; then
+            echo "::error::installed from remote $origin, not the candidate bundle"
+            exit 1
+          fi
+          flatpak remote-list --user --columns=name | grep -qx flatpark && {
+            echo "::error::FlatPark remote present in the candidate lane"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/evidence/candidate-build"
+
+      - name: Capture
+        id: capture
+        uses: tuna-os/flatpak-index/.github/actions/capture-screenshots@4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+        with:
+          # --socket=x11 so the sandbox can see the Xvfb the action started.
+          # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
+          # verifier checks app state and not just a PNG.
+          command: >-
+            flatpak run --user --socket=x11
+            --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/candidate-build/state.json
+            --filesystem=${{ runner.temp }}/evidence/candidate-build
+            org.tunaos.tavern
+          name: main-window
+          out-dir: ${{ runner.temp }}/evidence/candidate-build
+          settle: "15"
+
+      - name: Clean up the app
+        id: cleanup
+        if: always()
+        run: |
+          flatpak kill org.tunaos.tavern || true
+          if flatpak ps --columns=application | grep -qx org.tunaos.tavern; then
+            echo "::error::org.tunaos.tavern is still running"
+            exit 1
+          fi
+
+      - name: Build receipt
+        if: always()
+        env:
+          OUT_DIR: ${{ runner.temp }}/evidence/candidate-build
+          CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+          RUNNER_IMAGE: ${{ env.ImageOS }}-${{ env.ImageVersion }}
+        run: |
+          mkdir -p "$OUT_DIR"
+          args=()
+          if [ "$CAPTURE_OUTCOME" != success ]; then
+            args+=(--failure "capture step $CAPTURE_OUTCOME")
+          fi
+          if [ "$CLEANUP_OUTCOME" = success ]; then
+            args+=(--cleanup)
+          fi
+          python3 tools/visual_evidence.py receipt \
+            --lane candidate-build --scenario no-homebrew \
+            --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
+            --arch "$(uname -m)" --runner "$RUNNER_IMAGE" \
+            --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
+            --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" \
+            "${args[@]}"
+
+      - name: Verify receipt
+        if: always()
+        env:
+          OUT_DIR: ${{ runner.temp }}/evidence/candidate-build
+        run: |
+          python3 tools/visual_evidence.py verify \
+            --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
+            --lane candidate-build --scenario no-homebrew \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --runtime org.gnome.Platform/x86_64/50 \
+            --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256"
+
+      # Uploaded for review, deliberately NOT committed by CI. An unreviewed
+      # auto-commit is how a bad capture publishes itself.
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: screenshots-candidate-build
+          path: ${{ runner.temp }}/evidence/candidate-build/
+          if-no-files-found: warn

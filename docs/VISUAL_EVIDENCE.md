@@ -64,5 +64,30 @@ Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 (`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
 `no_homebrew_message`) to that path. If you leave it unset, the window writes nothing. The readback
 never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
-catalog in the app yet, so it cannot pass. Workflow wiring of the two lanes is
-not part of this change.
+catalog in the app yet, so it cannot pass.
+
+## Workflow
+
+`.github/workflows/screenshots.yml` runs three jobs, all with
+`contents: read` only. They are not chained, so one failing does not stop
+another. It runs on manual dispatch and on PRs touching `src/`, `data/`,
+`po/`, the manifest, `meson.build`, `tools/visual_evidence.py` or the
+workflow.
+
+- `published-artifact`: installs the published app from FlatPark and captures
+  it. Source binding is `unknown`.
+- `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
+  `flatpak-builder` container and records its SHA-256.
+- `candidate-capture`: downloads that bundle, checks the digest, installs it
+  with `flatpak install --bundle` (only Flathub is added, for the runtime, so
+  there is no FlatPark remote to fall back to), captures it and verifies the
+  `candidate-build` lane receipt bound to `github.sha` and the digest.
+
+Each capture job writes to `$RUNNER_TEMP/evidence/<lane>/` (PNG, `state.json`,
+`receipt.json`, `manifest.json`) with `tools/visual_evidence.py receipt`, runs
+`verify`, and uploads that directory as `screenshots-<lane>` even on failure.
+`receipt` never invents state: a missing `state.json` leaves `state` empty and
+`verify` fails.
+
+Not run yet: `populated-fixture` (no fixture catalog in the app) and a real
+host with Homebrew.
