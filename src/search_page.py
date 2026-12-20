@@ -9,7 +9,7 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gtk, Gdk, GLib, GObject
 from .backend import BrewBackend
-from .catalog_policy import CatalogFilters, filter_packages, sort_packages
+from .catalog_policy import CatalogFilters, filter_packages
 from .package_tile import TavernPackageTile, clear_flow
 from .logging_util import get_logger
 
@@ -152,7 +152,11 @@ class TavernSearchPage(Adw.Bin):
             tap=self._tap_filter.get_text().strip(),
         )
         results = filter_packages(results, filters, outdated=outdated, pinned=pinned)
-        results = sort_packages(results, 'updates', outdated=outdated, pinned=pinned)
+        # Keep backend.search() relevance order; only group outdated first (stable).
+        results = sorted(
+            results,
+            key=lambda p: {p.name, p.full_name}.isdisjoint(outdated),
+        )
         _log.debug('Search returned %d filtered results', len(results))
 
         clear_flow(self.results_flow)
