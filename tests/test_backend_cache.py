@@ -112,3 +112,25 @@ def test_schema_bump_flags_reset_for_state_db(tmp_path):
     assert not CacheManager(tmp_path).schema_reset
     (tmp_path / "CACHE_VERSION").write_text("0\n")
     assert CacheManager(tmp_path).schema_reset
+
+
+def test_backend_init_clears_state_db_on_schema_reset(tmp_path, monkeypatch):
+    from gi.repository import GLib
+    from tavern.backend import BrewBackend
+    from tavern.state_db import StateDB
+
+    monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(tmp_path))
+    cache_dir = tmp_path / "tavern"
+    CacheManager(cache_dir)
+    db = StateDB(str(cache_dir / "state.db"))
+    db.set_blob("catalog_formulae", [{"name": "git"}])
+    db.set("installed", ["git"])
+    db.close()
+    (cache_dir / "CACHE_VERSION").write_text("0\n")
+
+    backend = BrewBackend()
+    try:
+        assert backend._state_db.get_blob("catalog_formulae") == (None, True)
+        assert backend._state_db.get("installed") == (None, True)
+    finally:
+        backend._state_db.close()
