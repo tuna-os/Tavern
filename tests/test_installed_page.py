@@ -24,7 +24,7 @@ def test_installed_toolbar_fits_narrow_width():
     page = TavernInstalledPage()
     page.installed_toolbar.set_orientation(Gtk.Orientation.VERTICAL)
 
-    minimum_width, _ = page.installed_toolbar.measure(Gtk.Orientation.HORIZONTAL, -1)
+    minimum_width = page.installed_toolbar.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
 
     assert minimum_width <= 344
 
