@@ -8,6 +8,6 @@ permissions:
 
 jobs:
   declared-checks:
-    uses: tuna-os/.github/.github/workflows/declared-checks.yml@6c8c2ab1bb1f6b1e924b88e61d607709d50b291b # main
+    uses: tuna-os/.github/.github/workflows/declared-checks.yml@6c8c2ab1bb1f6b1e924b88e61d607709d50b291b # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     with:
       blocking: true
