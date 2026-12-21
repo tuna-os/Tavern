@@ -172,6 +172,19 @@ def test_frozen_screen(tmp_path, screen):
            lambda r, e: r['state'].update(screen=screen), 'frozen')
 
 
+def test_missing_expected_screen(tmp_path):
+    def remove_screen(receipt, _expect):
+        receipt['state'].pop('screen')
+    reject(tmp_path, 'candidate-build', remove_screen,
+           'state assertion failed: screen')
+
+
+def test_unexpected_screen(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state'].update(screen='settings'),
+           'state assertion failed: screen')
+
+
 def test_missing_no_homebrew_message(tmp_path):
     reject(tmp_path, 'candidate-build',
            lambda r, e: r['state'].update(no_homebrew_message=False),

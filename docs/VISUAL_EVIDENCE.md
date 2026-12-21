@@ -16,9 +16,11 @@ its own result.
 ## Scenarios
 
 - `no-homebrew`: app reports `brew_available=false`, the missing-Homebrew
-  banner shows, and the no-Homebrew message is present.
+  banner shows, the no-Homebrew message is present, and the expected `main`
+  screen is visible.
 - `populated-fixture`: the app loads a fixed fixture catalog. This is fixture
-  state, not a real supported host with Homebrew.
+  state, not a real supported host with Homebrew; it must also show the
+  expected `main` screen.
 
 ## Verification
 
@@ -42,6 +44,7 @@ The command exits 1 if any of these is true:
 - A published package replaces the expected one.
 - The app, runtime, source or bundle digest is wrong.
 - The runtime commit is missing or differs from the installed runtime.
+- The app readback is missing its expected screen or reports another screen.
 - A PNG does not match the receipt hash.
 - The output directory holds extra images.
 - The selected X11 window is missing or is not Tavern's window.
