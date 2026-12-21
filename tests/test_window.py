@@ -4,6 +4,7 @@
 import pytest
 import os
 import sys
+import time
 from gi.repository import Gtk, GLib, Gio, Adw
 from tavern.application import TavernApplication
 from tavern.window import TavernWindow
@@ -32,6 +33,59 @@ class MockSettings:
 Gio.Settings = type('Settings', (), {'new': MockSettings})
 
 # ─── Tests ────────────────────────────────────────────────────────────────────
+
+def _walk_widgets(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from _walk_widgets(child)
+        child = child.get_next_sibling()
+
+
+def _wait_for_visible_child(stack, child_name):
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + 2
+    while (stack.get_visible_child_name() != child_name
+           and time.monotonic() < deadline):
+        if context.pending():
+            context.iteration(False)
+        else:
+            time.sleep(0.01)
+
+
+def test_window_header_title_switches_at_narrow_width():
+    app = TavernApplication(
+        version="1.0.0",
+        application_id="org.tunaos.tavern.TestWindowBreakpoint",
+    )
+    app.register(None)
+
+    win = TavernWindow(application=app)
+    try:
+        switcher_stack = next(
+            widget for widget in _walk_widgets(win)
+            if isinstance(widget, Gtk.Stack)
+            and isinstance(widget.get_child_by_name("title"), Adw.WindowTitle)
+            and isinstance(widget.get_child_by_name("switcher"), Adw.ViewSwitcher)
+        )
+
+        win.set_default_size(500, 750)
+        win.present()
+        _wait_for_visible_child(switcher_stack, "title")
+
+        assert win.get_width() <= 600
+        assert switcher_stack.get_visible_child_name() == "title"
+        assert switcher_stack.get_visible_child().get_title() == "Tavern"
+
+        win.set_default_size(1000, 750)
+        _wait_for_visible_child(switcher_stack, "switcher")
+
+        assert win.get_width() > 600
+        assert switcher_stack.get_visible_child_name() == "switcher"
+        assert isinstance(switcher_stack.get_visible_child(), Adw.ViewSwitcher)
+    finally:
+        win.close()
+
 
 # src/task_panel.py constructs Adw.Spinner, which arrived in libadwaita 1.6.
 # Ubuntu 24.04 (GitHub's current ubuntu-latest) ships 1.5, where that raises
