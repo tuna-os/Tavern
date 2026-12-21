@@ -29,6 +29,7 @@ import struct
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -45,6 +46,9 @@ SCENARIOS = {
 }
 PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
 UNKNOWN = 'unknown'
+NO_HOMEBREW_MESSAGE = (
+    'Homebrew is not installed. Tavern requires Homebrew to install and '
+    'manage packages.')
 ALLOWED_KEYS = {
     'schema_version', 'lane', 'scenario', 'run', 'artifact', 'source',
     'environment', 'state', 'frames', 'failures', 'cleanup',
@@ -60,16 +64,102 @@ def sha256_file(path):
 
 
 def png_dimensions(path):
-    """Read width and height from a PNG's IHDR chunk."""
+    """Validate a PNG frame and return its width and height."""
     with open(path, 'rb') as handle:
-        header = handle.read(24)
-    if (len(header) != 24 or header[:8] != PNG_MAGIC or
-            struct.unpack('!I', header[8:12])[0] != 13 or
-            header[12:16] != b'IHDR'):
-        raise ValueError(f'{path} has no valid PNG IHDR chunk')
-    width, height = struct.unpack('!2I', header[16:24])
-    if not width or not height:
-        raise ValueError(f'{path} has invalid PNG dimensions')
+        if handle.read(len(PNG_MAGIC)) != PNG_MAGIC:
+            raise ValueError(f'{path} has an invalid PNG signature')
+        width = height = bit_depth = color_type = interlace = None
+        palette = False
+        saw_idat = False
+        ended_idat = False
+        image_data = []
+        while True:
+            chunk_header = handle.read(8)
+            if len(chunk_header) != 8:
+                raise ValueError(f'{path} has a truncated PNG chunk')
+            length, chunk_type = struct.unpack('!I4s', chunk_header)
+            if length > 0x7fffffff:
+                raise ValueError(f'{path} has an oversized PNG chunk')
+            chunk_data = handle.read(length)
+            crc_bytes = handle.read(4)
+            if len(chunk_data) != length or len(crc_bytes) != 4:
+                raise ValueError(f'{path} has a truncated PNG chunk')
+            expected_crc, = struct.unpack('!I', crc_bytes)
+            if zlib.crc32(chunk_type + chunk_data) & 0xffffffff != expected_crc:
+                raise ValueError(f'{path} has a PNG chunk with an invalid CRC')
+
+            if width is None:
+                if chunk_type != b'IHDR' or length != 13:
+                    raise ValueError(f'{path} has no valid PNG IHDR chunk')
+                (width, height, bit_depth, color_type, compression,
+                 filtering, interlace) = struct.unpack('!2I5B', chunk_data)
+                valid_depths = {
+                    0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
+                    4: (8, 16), 6: (8, 16),
+                }
+                if (not 0 < width <= 0x7fffffff or
+                        not 0 < height <= 0x7fffffff):
+                    raise ValueError(f'{path} has invalid PNG dimensions')
+                if (color_type not in valid_depths or
+                        bit_depth not in valid_depths[color_type] or
+                        compression != 0 or filtering != 0 or
+                        interlace not in (0, 1)):
+                    raise ValueError(f'{path} has invalid PNG IHDR data')
+            elif chunk_type == b'IHDR':
+                raise ValueError(f'{path} has a duplicate PNG IHDR chunk')
+
+            if chunk_type == b'PLTE':
+                if (saw_idat or palette or length == 0 or length > 768 or
+                        length % 3 or color_type in (0, 4)):
+                    raise ValueError(f'{path} has an invalid PNG palette')
+                palette = True
+            elif chunk_type == b'IDAT':
+                if ended_idat:
+                    raise ValueError(
+                        f'{path} has non-consecutive PNG IDAT chunks')
+                saw_idat = True
+                image_data.append(chunk_data)
+            else:
+                if saw_idat:
+                    ended_idat = True
+                if chunk_type == b'IEND':
+                    if length != 0 or not saw_idat:
+                        raise ValueError(f'{path} has an invalid PNG IEND chunk')
+                    if handle.read(1):
+                        raise ValueError(f'{path} has data after PNG IEND')
+                    break
+                if chunk_type not in (b'IHDR', b'PLTE') and \
+                        not (chunk_type[0] & 0x20):
+                    raise ValueError(f'{path} has an unknown critical PNG chunk')
+
+        if color_type == 3 and not palette:
+            raise ValueError(f'{path} has no PNG palette')
+
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+    passes = (((0, 0, 1, 1),) if not interlace else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)))
+    row_lengths = []
+    for x_start, y_start, x_step, y_step in passes:
+        pass_width = max(0, (width - x_start + x_step - 1) // x_step)
+        pass_height = max(0, (height - y_start + y_step - 1) // y_step)
+        if pass_width and pass_height:
+            row_length = 1 + (pass_width * channels * bit_depth + 7) // 8
+            row_lengths.extend([row_length] * pass_height)
+    expected_size = sum(row_lengths)
+    try:
+        decoder = zlib.decompressobj()
+        decoded = decoder.decompress(b''.join(image_data))
+        decoded += decoder.flush()
+    except zlib.error as exc:
+        raise ValueError(f'{path} has invalid PNG image data') from exc
+    if not decoder.eof or decoder.unused_data or len(decoded) != expected_size:
+        raise ValueError(f'{path} has invalid PNG image data length')
+    offset = 0
+    for row_length in row_lengths:
+        if decoded[offset] > 4:
+            raise ValueError(f'{path} has an invalid PNG row filter')
+        offset += row_length
     return [width, height]
 
 
@@ -83,7 +173,7 @@ def build_receipt(*, lane, scenario, run, artifact, source, environment,
     for png in pngs:
         try:
             frame_sizes[png.name] = png_dimensions(png)
-        except ValueError:
+        except (OSError, ValueError):
             # Preserve a receipt for failed captures; verify still rejects
             # malformed frames, while valid PNG dimensions remain available.
             continue
@@ -203,8 +293,8 @@ def verify(receipt, out_dir, *, expect):
         if state.get(key) != value:
             bad.append(f'state assertion failed: {key} != {value!r}')
     if receipt.get('scenario') == 'no-homebrew' and \
-            not state.get('no_homebrew_message'):
-        bad.append('expected no-Homebrew message missing')
+            state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
+        bad.append('expected no-Homebrew message missing or incorrect')
 
     frames = receipt.get('frames') or {}
     if not frames:
@@ -213,6 +303,8 @@ def verify(receipt, out_dir, *, expect):
     if on_disk != set(frames):
         bad.append('frames on disk differ from the receipt manifest '
                    f'(stale or foreign images: {sorted(on_disk ^ set(frames))})')
+    render = (receipt.get('environment') or {}).get('render') or {}
+    frame_sizes = render.get('frame_sizes') or {}
     for name, digest in frames.items():
         path = out_dir / name
         if not path.is_file():
@@ -220,6 +312,13 @@ def verify(receipt, out_dir, *, expect):
         with open(path, 'rb') as handle:
             if handle.read(8) != PNG_MAGIC:
                 bad.append(f'{name} is not a PNG')
+        try:
+            dimensions = png_dimensions(path)
+        except (OSError, ValueError) as exc:
+            bad.append(f'{name} is a malformed PNG: {exc}')
+        else:
+            if frame_sizes.get(name) != dimensions:
+                bad.append(f'{name} frame dimensions do not match receipt')
         if sha256_file(path) != digest:
             bad.append(f'{name} hash differs from receipt (stale PNG)')
 

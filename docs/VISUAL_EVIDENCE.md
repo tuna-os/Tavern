@@ -50,7 +50,8 @@ The command exits 1 if any of these is true:
 - The app, runtime, source or bundle digest is wrong.
 - The runtime commit is missing or differs from the installed runtime.
 - The app readback is missing its expected screen or reports another screen.
-- A PNG does not match the receipt hash.
+- A PNG is malformed, cannot be decoded, has dimensions that differ from the
+  receipt, or does not match the receipt hash.
 - The output directory holds extra images.
 - The selected X11 window is missing or is not Tavern's window.
 - The screen shows a load or error state.
@@ -81,6 +82,10 @@ Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 window ID, GTK application ID and WM_CLASS from the live display using the
 shared action's app-PID, descendant-PID, then class-fallback selection order.
 The recorded ID must remain stable and belong to Tavern while the action runs.
+`no_homebrew_message` contains the revealed banner's actual title. The
+`no-homebrew` verifier requires the expected title, “Homebrew is not installed.
+Tavern requires Homebrew to install and manage packages.”; another non-empty
+title does not pass.
 If you leave the readback variable unset, the app writes nothing. The readback
 never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
 catalog in the app yet, so it cannot pass.

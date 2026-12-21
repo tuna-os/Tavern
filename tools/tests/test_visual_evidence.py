@@ -45,7 +45,7 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         **ve.SCENARIOS[scenario],
     }
     if scenario == 'no-homebrew':
-        state['no_homebrew_message'] = True
+        state['no_homebrew_message'] = ve.NO_HOMEBREW_MESSAGE
     receipt = ve.build_receipt(
         lane=lane, scenario=scenario,
         run={'id': '7', 'attempt': '1'},
@@ -208,7 +208,14 @@ def test_unexpected_screen(tmp_path):
 
 def test_missing_no_homebrew_message(tmp_path):
     reject(tmp_path, 'candidate-build',
-           lambda r, e: r['state'].update(no_homebrew_message=False),
+           lambda r, e: r['state'].update(no_homebrew_message=''),
+           'no-Homebrew message')
+
+
+def test_wrong_no_homebrew_message(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state'].update(
+               no_homebrew_message='An unrelated non-empty banner'),
            'no-Homebrew message')
 
 
@@ -230,6 +237,14 @@ def test_non_png_frame(tmp_path):
         p.write_bytes(b'not a png')
         r['frames']['main-window.png'] = ve.sha256_file(p)
     reject(tmp_path, 'candidate-build', m, 'not a PNG')
+
+
+def test_malformed_png_frame(tmp_path):
+    def m(r, e):
+        p = tmp_path / 'main-window.png'
+        p.write_bytes(ve.PNG_MAGIC + b'garbage')
+        r['frames']['main-window.png'] = ve.sha256_file(p)
+    reject(tmp_path, 'candidate-build', m, 'malformed PNG')
 
 
 def test_recorded_failure_and_cleanup(tmp_path):
@@ -268,7 +283,7 @@ def cli_receipt(tmp_path, lane, write_state=True, screen=None):
         state.write_text(json.dumps({
             'readback': True, 'window_owner': APP, 'screen': 'browse',
             'brew_available': False, 'brew_missing_banner_revealed': True,
-            'no_homebrew_message': True}))
+            'no_homebrew_message': ve.NO_HOMEBREW_MESSAGE}))
     capture_window = tmp_path / 'capture-window.json'
     capture_window.write_text(json.dumps({
         'window_id': '0x42', 'application_id': APP,
@@ -346,7 +361,7 @@ def test_cli_receipt_failure_flags_fail_verify(tmp_path):
     (tmp_path / 'state.json').write_text(json.dumps({
         'readback': True, 'window_owner': APP, 'screen': 'browse',
         'brew_available': False, 'brew_missing_banner_revealed': True,
-        'no_homebrew_message': True}))
+        'no_homebrew_message': ve.NO_HOMEBREW_MESSAGE}))
     (tmp_path / 'capture-window.json').write_text(json.dumps({
         'window_id': '0x42', 'application_id': APP,
         'wm_class': 'org.tunaos.tavern', 'selection': 'app-pid'}))
@@ -366,6 +381,18 @@ def test_cli_receipt_failure_flags_fail_verify(tmp_path):
     assert receipt['failures'] == ['capture step failure', 'retry 1: timeout']
     failures = ve.verify(receipt, tmp_path, expect=cli_expect('candidate-build'))
     assert any('recorded failures' in f for f in failures), failures
+
+
+def test_visual_state_records_the_actual_banner_title(tmp_path, monkeypatch):
+    module = load_module('src/visual_state.py', 'visual_state')
+    state_file = tmp_path / 'state.json'
+    monkeypatch.setenv(module.ENV_VAR, str(state_file))
+
+    module.write_visual_state(
+        APP, False, True, ve.NO_HOMEBREW_MESSAGE, 'browse')
+
+    assert json.loads(state_file.read_text())['no_homebrew_message'] == \
+        ve.NO_HOMEBREW_MESSAGE
 
 
 def test_capture_window_command_records_selected_x11_owner(tmp_path, monkeypatch):
