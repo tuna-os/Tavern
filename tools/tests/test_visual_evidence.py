@@ -243,3 +243,25 @@ def test_cli_receipt_missing_state_file_fails_verify(tmp_path, lane):
     assert receipt['state'] == {}
     failures = ve.verify(receipt, tmp_path, expect=cli_expect(lane))
     assert any('readback' in f for f in failures), failures
+
+
+def test_cli_receipt_failure_flags_fail_verify(tmp_path):
+    (tmp_path / 'main-window.png').write_bytes(ve.PNG_MAGIC + b'frame')
+    (tmp_path / 'state.json').write_text(json.dumps({
+        'readback': True, 'window_owner': APP, 'screen': 'main',
+        'brew_available': False, 'brew_missing_banner_revealed': True,
+        'no_homebrew_message': True}))
+    argv = ['receipt', '--lane', 'candidate-build', '--scenario', 'no-homebrew',
+           '--out-dir', str(tmp_path), '--state-file',
+           str(tmp_path / 'state.json'),
+           '--run-id', '7', '--run-attempt', '1',
+           '--ref', 'app/org.tunaos.tavern/x86_64/stable',
+           '--commit', 'c0ffee', '--runtime', 'org.gnome.Platform/x86_64/50',
+           '--source-sha', SHA, '--bundle-sha256', BUNDLE,
+           '--failure', 'capture step failure',
+           '--failure', 'retry 1: timeout', '--cleanup']
+    assert ve.main(argv) == 0
+    receipt = json.loads((tmp_path / 'receipt.json').read_text())
+    assert receipt['failures'] == ['capture step failure', 'retry 1: timeout']
+    failures = ve.verify(receipt, tmp_path, expect=cli_expect('candidate-build'))
+    assert any('recorded failures' in f for f in failures), failures

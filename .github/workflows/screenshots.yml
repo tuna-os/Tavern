@@ -6,8 +6,9 @@ name: Screenshots
 #                       bundle, never from a remote
 # Each lane captures into a fresh per-run directory, writes a receipt and runs
 # tools/visual_evidence.py verify. Nothing is committed back; docs/screenshots/
-# is not touched. See docs/VISUAL_EVIDENCE.md. The lanes are independent jobs:
-# one failing does not stop the other.
+# is not touched. See docs/VISUAL_EVIDENCE.md. The published lane is
+# independent of the candidate jobs; candidate-capture needs candidate-build's
+# bundle, so a build failure skips capture but never stops published-artifact.
 on:
   pull_request:
     paths:
@@ -106,18 +107,15 @@ jobs:
             --remote flatpark \
             "${args[@]}"
 
-      - name: Verify receipt (report-only)
+      # No continue-on-error: a lane with missing state must fail red, never
+      # pass. This job is expected to fail until a FlatPark release contains
+      # the app-state readback (src/visual_state.py, #501); keep the check
+      # non-required until then.
+      - name: Verify receipt
         if: always()
-        # Report-only until a FlatPark release contains the app-state readback
-        # (src/visual_state.py, #501): the published build cannot write
-        # state.json, so verify must fail on it today. The failure stays visible
-        # as a warning and in the uploaded receipt; it does not gate the PR.
-        # Remove continue-on-error once a release with readback is published.
-        continue-on-error: true
         env:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
         run: |
-          echo "::warning::published-artifact is report-only until a release with app-state readback ships"
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \

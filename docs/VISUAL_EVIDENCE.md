@@ -69,17 +69,18 @@ catalog in the app yet, so it cannot pass.
 ## Workflow
 
 `.github/workflows/screenshots.yml` runs three jobs, all with
-`contents: read` only. They are not chained, so one failing does not stop
-another. It runs on manual dispatch and on PRs touching `src/`, `data/`,
-`po/`, the manifest, `meson.build`, `tools/visual_evidence.py` or the
-workflow.
+`contents: read` only. The published lane is independent of the candidate
+jobs, but `candidate-capture` needs `candidate-build`'s bundle, so a build
+failure skips capture. It runs on manual dispatch and on PRs touching
+`src/`, `data/`, `po/`, the manifest, `meson.build`,
+`tools/visual_evidence.py` or the workflow.
 
 - `published-artifact`: installs the published app from FlatPark and captures
-  it. Source binding is `unknown`. **Report-only for now:** the FlatPark
-  build predates the app-state readback (#501), so it cannot write
-  `state.json` and verify fails by design. The verify step is
-  `continue-on-error` and emits a warning; the failing receipt is still
-  uploaded. Drop `continue-on-error` once a release with readback ships.
+  it. Source binding is `unknown`. A lane with missing state fails red by
+  design, never passes: the FlatPark build predates the app-state readback
+  (#501), so it cannot write `state.json` and verify fails until a release
+  with readback ships. Keep this check non-required until then; the failing
+  receipt is still uploaded for review.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
   `flatpak-builder` container and records its SHA-256.
 - `candidate-capture`: downloads that bundle, checks the digest, installs it
