@@ -1,12 +1,57 @@
 # test_installed_page.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import time
+
 import pytest
-from gi.repository import Gtk, GLib
+from gi.repository import Adw, Gtk, GLib
 from tavern.installed_page import TavernInstalledPage
 from tavern.backend import Package, BrewBackend
 from tavern.task_manager import TaskManager
 from tavern.package_tile import TavernPackageTile
+
+
+def test_filter_button_has_visible_label():
+    page = TavernInstalledPage()
+
+    content = page._filter_button.get_child()
+    assert isinstance(content, Adw.ButtonContent)
+    assert content.get_icon_name() == 'view-filter-symbolic'
+    assert content.get_label() == 'Filters'
+    assert page._filter_button.has_css_class('flat')
+    assert page._filter_button.get_tooltip_text() == 'More filters'
+
+
+def test_installed_toolbar_stacks_controls_at_narrow_width():
+    page = TavernInstalledPage()
+    window = Gtk.Window()
+    window.set_default_size(360, 500)
+    window.set_child(page)
+
+    try:
+        window.present()
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + 2
+        while page.get_width() == 0 and time.monotonic() < deadline:
+            if context.pending():
+                context.iteration(False)
+            else:
+                time.sleep(0.01)
+
+        assert window.get_width() == 360
+        assert page.installed_toolbar.get_orientation() == Gtk.Orientation.VERTICAL
+
+        assert page.installed_toolbar.get_first_child() is page.search_entry
+
+        controls_row = page.search_entry.get_next_sibling()
+        assert isinstance(controls_row, Gtk.Box)
+        assert controls_row.get_orientation() == Gtk.Orientation.HORIZONTAL
+
+        minimum_width = controls_row.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+        assert minimum_width <= 344
+    finally:
+        window.destroy()
+
 
 def test_installed_page_refresh_and_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

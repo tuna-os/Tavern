@@ -42,8 +42,12 @@ class TavernSearchPage(Adw.Bin):
         self._backend = None
         self._search_timeout = None
         self._current_filter = None  # None=all, 'formula', 'cask'
-        self._result_filters = Gtk.MenuButton(
-            icon_name='view-filter-symbolic', tooltip_text=_('Filter results'))
+        self._result_filters = Gtk.MenuButton(tooltip_text=_('Filter results'))
+        self._result_filters.set_child(Adw.ButtonContent(
+            icon_name='view-filter-symbolic', label=_('Filters')))
+        self._result_filters.add_css_class('flat')
+        self._result_filters.update_property(
+            [Gtk.AccessibleProperty.LABEL], [_('Filters')])
         popover = Gtk.Popover()
         filters_box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=8,
@@ -187,9 +191,11 @@ class TavernSearchPage(Adw.Bin):
 
     def _sync_filter_accessibility(self):
         count = self._active_result_filter_count()
-        label = _('Filter results') if not count else _(
+        tooltip = _('Filter results') if not count else _(
             'Filter results, {count} active').format(count=count)
-        self._result_filters.set_tooltip_text(label)
+        label = _('Filters') if not count else _(
+            'Filters, {count} active').format(count=count)
+        self._result_filters.set_tooltip_text(tooltip)
         self._result_filters.update_property(
             [Gtk.AccessibleProperty.LABEL], [label])
 

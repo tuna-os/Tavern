@@ -1,10 +1,23 @@
 """The Doctor page renders reports and retries without real Homebrew calls."""
 from types import SimpleNamespace
 
+from gi.repository import Gtk
+
 from tavern import doctor, doctor_page
 from tavern.doctor import (
     parse_report, DoctorReport, DoctorIssue, DoctorBlock, DoctorFixStep, DoctorLink
 )
+
+
+def test_brew_doctor_heading_uses_title_2_style():
+    page = doctor_page.TavernDoctorPage()
+    heading = next(
+        widget for widget in _walk(page)
+        if isinstance(widget, Gtk.Label) and widget.get_label() == 'Brew Doctor'
+    )
+
+    assert heading.has_css_class('title-2')
+    assert not heading.has_css_class('title-1')
 
 
 def test_report_error_and_recovery(monkeypatch):
@@ -191,6 +204,29 @@ def test_detail_renders_structured_blocks(monkeypatch):
 
     page._copy_text('test-copy')
     assert copied == ['test-copy']
+
+
+def test_copy_buttons_have_accessible_labels(monkeypatch):
+    from gi.repository import Gtk
+
+    labels = []
+    monkeypatch.setattr(
+        Gtk.Button, 'update_property',
+        lambda button, properties, values: labels.append(
+            (button.get_tooltip_text(), properties, values)),
+    )
+    page = doctor_page.TavernDoctorPage()
+    page._render_blocks((
+        DoctorBlock(type='command', value=(
+            DoctorFixStep('brew cleanup', ('cleanup',), needs_admin=False),
+        )),
+        DoctorBlock(type='data', value=('/path/to/item',)),
+    ))
+
+    assert labels == [
+        ('Copy Command', [Gtk.AccessibleProperty.LABEL], ['Copy Command']),
+        ('Copy Item', [Gtk.AccessibleProperty.LABEL], ['Copy Item']),
+    ]
 
 
 def test_link_block_opens_only_web_links(monkeypatch):

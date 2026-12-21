@@ -59,6 +59,8 @@ class TavernScreenshotLightbox(Adw.Window):
         controls_box.set_valign(Gtk.Align.START)
         controls_box.set_margin_top(12)
         controls_box.set_margin_end(12)
+        controls_box.set_margin_bottom(12)
+        controls_box.set_margin_start(12)
         overlay.add_overlay(controls_box)
 
         for icon, label, callback in (
