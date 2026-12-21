@@ -12,7 +12,7 @@ template $TavernWindow: Adw.ApplicationWindow {
     condition ("max-width: 600sp")
 
     setters {
-      view_switcher.visible: false;
+      view_switcher_stack.visible-child-name: "title";
       view_switcher_bar.reveal: true;
     }
   }
@@ -27,9 +27,24 @@ template $TavernWindow: Adw.ApplicationWindow {
           [top]
           Adw.HeaderBar header_bar {
             [title]
-            Adw.ViewSwitcher view_switcher {
-              stack: main_stack;
-              policy: wide;
+            Stack view_switcher_stack {
+              transition-type: crossfade;
+              visible-child-name: "switcher";
+
+              StackPage {
+                name: "switcher";
+                child: Adw.ViewSwitcher view_switcher {
+                  stack: main_stack;
+                  policy: wide;
+                };
+              }
+
+              StackPage {
+                name: "title";
+                child: Adw.WindowTitle {
+                  title: _("Tavern");
+                };
+              }
             }
 
             [start]
