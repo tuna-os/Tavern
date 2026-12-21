@@ -3,6 +3,7 @@
 and a negative fixture for each rejection the acceptance contract names."""
 import copy
 import json
+import os
 
 import pytest
 
@@ -21,6 +22,10 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
     candidate = lane == 'candidate-build'
     state = {
         'readback': True, 'window_owner': APP, 'screen': 'main',
+        'capture_window': {
+            'window_id': '0x42', 'application_id': APP,
+            'wm_class': 'org.tunaos.tavern', 'selection': 'app-pid',
+        },
         **ve.SCENARIOS[scenario],
     }
     if scenario == 'no-homebrew':
@@ -31,6 +36,7 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         artifact={
             'app_id': APP, 'app_commit': 'c0ffee',
             'runtime': 'org.gnome.Platform//50',
+            'runtime_commit': 'runtime-c0ffee',
             **({'source': 'bundle', 'bundle_sha256': BUNDLE} if candidate
                else {'source': 'remote', 'remote': 'tuna-os'}),
         },
@@ -44,6 +50,7 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         'lane': lane, 'scenario': scenario, 'run_id': '7',
         'run_attempt': '1', 'app_id': APP,
         'runtime': 'org.gnome.Platform//50',
+        'runtime_commit': 'runtime-c0ffee',
         'source_sha': SHA, 'bundle_sha256': BUNDLE,
     }
     return receipt, expect
@@ -88,6 +95,12 @@ def test_wrong_runtime(tmp_path):
            'wrong runtime')
 
 
+def test_wrong_runtime_commit(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['artifact'].update(runtime_commit='old-runtime'),
+           'runtime commit')
+
+
 def test_wrong_source_digest(tmp_path):
     reject(tmp_path, 'candidate-build',
            lambda r, e: r['source'].update(commit='d' * 40),
@@ -103,6 +116,8 @@ def test_wrong_bundle_digest(tmp_path):
 @pytest.mark.parametrize('lane,key', [
     ('candidate-build', 'bundle_sha256'), ('candidate-build', 'source_sha'),
     ('candidate-build', 'runtime'), ('published-artifact', 'runtime'),
+    ('candidate-build', 'runtime_commit'),
+    ('published-artifact', 'runtime_commit'),
 ])
 @pytest.mark.parametrize('value', [None, ''])
 def test_missing_expectation_fails(tmp_path, lane, key, value):
@@ -114,6 +129,8 @@ def test_missing_expectation_fails(tmp_path, lane, key, value):
         receipt['source'].pop('commit')
     if key == 'runtime':
         receipt['artifact'].pop('runtime')
+    if key == 'runtime_commit':
+        receipt['artifact'].pop('runtime_commit')
     failures = ve.verify(receipt, tmp_path, expect=expect)
     assert any(f'expectation {key!r} not supplied' in f for f in failures)
 
@@ -139,6 +156,13 @@ def test_unrelated_window(tmp_path):
     reject(tmp_path, 'candidate-build',
            lambda r, e: r['state'].update(window_owner='org.gnome.Nautilus'),
            'unrelated window')
+
+
+def test_capture_window_must_be_the_target_app(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state']['capture_window'].update(
+               application_id='org.gnome.Nautilus'),
+           'captured window')
 
 
 @pytest.mark.parametrize('screen', ['loading', 'error'])
@@ -193,7 +217,8 @@ def test_cli_roundtrip(tmp_path, capsys):
     args = ['verify', '--receipt', str(path), '--out-dir', str(tmp_path),
             '--lane', 'candidate-build', '--scenario', 'no-homebrew',
             '--run-id', '7', '--run-attempt', '1', '--runtime',
-            'org.gnome.Platform//50', '--source-sha', SHA,
+            'org.gnome.Platform//50', '--runtime-commit',
+            'runtime-c0ffee', '--source-sha', SHA,
             '--bundle-sha256', BUNDLE]
     assert ve.main(args) == 0
     assert ve.main(args[:-1] + ['f' * 64]) == 1
@@ -209,11 +234,17 @@ def cli_receipt(tmp_path, lane, write_state=True):
             'readback': True, 'window_owner': APP, 'screen': 'main',
             'brew_available': False, 'brew_missing_banner_revealed': True,
             'no_homebrew_message': True}))
+    capture_window = tmp_path / 'capture-window.json'
+    capture_window.write_text(json.dumps({
+        'window_id': '0x42', 'application_id': APP,
+        'wm_class': 'org.tunaos.tavern', 'selection': 'app-pid'}))
     argv = ['receipt', '--lane', lane, '--scenario', 'no-homebrew',
             '--out-dir', str(tmp_path), '--state-file', str(state),
+            '--capture-window-file', str(capture_window),
             '--run-id', '7', '--run-attempt', '1',
             '--ref', 'app/org.tunaos.tavern/x86_64/stable',
             '--commit', 'c0ffee', '--runtime', 'org.gnome.Platform/x86_64/50',
+            '--runtime-commit', 'runtime-c0ffee',
             '--cleanup']
     if lane == 'candidate-build':
         argv += ['--source-sha', SHA, '--bundle-sha256', BUNDLE]
@@ -227,6 +258,7 @@ def cli_expect(lane):
     return {'lane': lane, 'scenario': 'no-homebrew', 'run_id': '7',
             'run_attempt': '1', 'app_id': APP,
             'runtime': 'org.gnome.Platform/x86_64/50',
+            'runtime_commit': 'runtime-c0ffee',
             'source_sha': SHA, 'bundle_sha256': BUNDLE}
 
 
@@ -240,7 +272,7 @@ def test_cli_receipt_positive_control(tmp_path, lane):
 @pytest.mark.parametrize('lane', ve.LANES)
 def test_cli_receipt_missing_state_file_fails_verify(tmp_path, lane):
     receipt = cli_receipt(tmp_path, lane, write_state=False)
-    assert receipt['state'] == {}
+    assert 'readback' not in receipt['state']
     failures = ve.verify(receipt, tmp_path, expect=cli_expect(lane))
     assert any('readback' in f for f in failures), failures
 
@@ -251,12 +283,17 @@ def test_cli_receipt_failure_flags_fail_verify(tmp_path):
         'readback': True, 'window_owner': APP, 'screen': 'main',
         'brew_available': False, 'brew_missing_banner_revealed': True,
         'no_homebrew_message': True}))
+    (tmp_path / 'capture-window.json').write_text(json.dumps({
+        'window_id': '0x42', 'application_id': APP,
+        'wm_class': 'org.tunaos.tavern', 'selection': 'app-pid'}))
     argv = ['receipt', '--lane', 'candidate-build', '--scenario', 'no-homebrew',
            '--out-dir', str(tmp_path), '--state-file',
            str(tmp_path / 'state.json'),
            '--run-id', '7', '--run-attempt', '1',
            '--ref', 'app/org.tunaos.tavern/x86_64/stable',
            '--commit', 'c0ffee', '--runtime', 'org.gnome.Platform/x86_64/50',
+           '--runtime-commit', 'runtime-c0ffee',
+           '--capture-window-file', str(tmp_path / 'capture-window.json'),
            '--source-sha', SHA, '--bundle-sha256', BUNDLE,
            '--failure', 'capture step failure',
            '--failure', 'retry 1: timeout', '--cleanup']
@@ -265,3 +302,52 @@ def test_cli_receipt_failure_flags_fail_verify(tmp_path):
     assert receipt['failures'] == ['capture step failure', 'retry 1: timeout']
     failures = ve.verify(receipt, tmp_path, expect=cli_expect('candidate-build'))
     assert any('recorded failures' in f for f in failures), failures
+
+
+def test_capture_window_command_records_selected_x11_owner(tmp_path, monkeypatch):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    xdotool = bin_dir / 'xdotool'
+    xdotool.write_text('#!/bin/sh\nprintf "0x42\\n"\n')
+    xprop = bin_dir / 'xprop'
+    xprop.write_text(
+        '#!/bin/sh\nprintf \'_GTK_APPLICATION_ID(UTF8_STRING) = '
+        '"org.tunaos.tavern"\\nWM_CLASS(STRING) = "tavern", '
+        '"org.tunaos.tavern"\\n\'\n')
+    xdotool.chmod(0o755)
+    xprop.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
+    output = tmp_path / 'capture-window.json'
+    assert ve.main([
+        'capture-window', '--app-id', APP, '--out-file', str(output),
+        '--timeout', '5', '--', 'python3', '-c', 'import time; time.sleep(1)',
+    ]) == 0
+    assert json.loads(output.read_text()) == {
+        'window_id': '0x42', 'application_id': APP,
+        'wm_class': 'org.tunaos.tavern',
+        'selection': 'app-pid',
+    }
+
+
+def test_capture_window_command_rejects_unrelated_pid_selected_window(
+        tmp_path, monkeypatch, capsys):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    xdotool = bin_dir / 'xdotool'
+    xdotool.write_text(
+        '#!/bin/sh\nprintf "0x43\\n"\n')
+    xprop = bin_dir / 'xprop'
+    xprop.write_text(
+        '#!/bin/sh\nprintf \'_GTK_APPLICATION_ID(UTF8_STRING) = '
+        '"org.gnome.Nautilus"\\nWM_CLASS(STRING) = "nautilus", '
+        '"org.gnome.Nautilus"\\n\'\n')
+    xdotool.chmod(0o755)
+    xprop.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
+    output = tmp_path / 'capture-window.json'
+    assert ve.main([
+        'capture-window', '--app-id', APP, '--out-file', str(output),
+        '--timeout', '5', '--', 'python3', '-c', 'import time; time.sleep(2)',
+    ]) == 1
+    assert 'wrong application identity' in capsys.readouterr().err
+    assert not output.exists()

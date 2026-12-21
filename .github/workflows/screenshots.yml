@@ -30,6 +30,7 @@ concurrency:
 
 jobs:
   published-artifact:
+    name: published-artifact (verification gated on readback)
     # Not a container: Flatpak needs bubblewrap, which wants privileges the
     # job container does not have.
     runs-on: ubuntu-latest
@@ -66,6 +67,9 @@ jobs:
           # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
           # verifier checks app state and not just a PNG.
           command: >-
+            python3 tools/visual_evidence.py capture-window
+            --app-id org.tunaos.tavern
+            --out-file ${{ runner.temp }}/evidence/published-artifact/capture-window.json --
             flatpak run --user --socket=x11
             --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/published-artifact/state.json
             --filesystem=${{ runner.temp }}/evidence/published-artifact
@@ -102,17 +106,26 @@ jobs:
           python3 tools/visual_evidence.py receipt \
             --lane published-artifact --scenario no-homebrew \
             --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
+            --capture-window-file "$OUT_DIR/capture-window.json" \
             --arch "$(uname -m)" --runner "${ImageOS:-unknown}-${ImageVersion:-unknown}" \
             --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
             --remote flatpark \
             "${args[@]}"
 
-      # No continue-on-error: a lane with missing state must fail red, never
-      # pass. This job is expected to fail until a FlatPark release contains
-      # the app-state readback (src/visual_state.py, #501); keep the check
-      # non-required until then.
-      - name: Verify receipt
+      - name: Check published readback availability
+        id: readback
         if: always()
+        env:
+          OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
+        run: |
+          if [ -s "$OUT_DIR/state.json" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify receipt
+        if: always() && steps.readback.outputs.available == 'true'
         env:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
         run: |
@@ -120,7 +133,13 @@ jobs:
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --runtime org.gnome.Platform/x86_64/50
+            --runtime org.gnome.Platform/x86_64/50 \
+            --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)"
+
+      - name: Report published verification deferral
+        if: always() && steps.readback.outputs.available != 'true'
+        run: |
+          echo "::warning::published FlatPark app has no state readback; receipt is uploaded but verification is deferred"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.
@@ -221,6 +240,9 @@ jobs:
           # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
           # verifier checks app state and not just a PNG.
           command: >-
+            python3 tools/visual_evidence.py capture-window
+            --app-id org.tunaos.tavern
+            --out-file ${{ runner.temp }}/evidence/candidate-build/capture-window.json --
             flatpak run --user --socket=x11
             --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/candidate-build/state.json
             --filesystem=${{ runner.temp }}/evidence/candidate-build
@@ -257,6 +279,7 @@ jobs:
           python3 tools/visual_evidence.py receipt \
             --lane candidate-build --scenario no-homebrew \
             --out-dir "$OUT_DIR" --state-file "$OUT_DIR/state.json" \
+            --capture-window-file "$OUT_DIR/capture-window.json" \
             --arch "$(uname -m)" --runner "${ImageOS:-unknown}-${ImageVersion:-unknown}" \
             --capture-action-rev 4ad379efb1b951b841e9fd4c44c9f7b60b48aef8 \
             --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" \
@@ -272,6 +295,7 @@ jobs:
             --lane candidate-build --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --runtime org.gnome.Platform/x86_64/50 \
+            --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)" \
             --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed

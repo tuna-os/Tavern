@@ -14,14 +14,20 @@ Two lanes produce screenshots and they must never be confused:
 A receipt is allowlisted JSON (no environment dump, no paths outside the
 output directory). ``verify`` is the acceptance oracle: it returns a list of
 failures, and an empty list is the only passing outcome.
+
+``capture-window`` mirrors the shared action's X11 selection order and keeps
+the app alive while checking that the selected window remains Tavern's.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -80,7 +86,7 @@ def verify(receipt, out_dir, *, expect):
     out_dir = Path(out_dir)
     bad = []
     required = ['lane', 'scenario', 'run_id', 'run_attempt', 'app_id',
-                'runtime']
+                'runtime', 'runtime_commit']
     if expect.get('lane') == 'candidate-build':
         required += ['source_sha', 'bundle_sha256']
     for key in required:
@@ -119,6 +125,11 @@ def verify(receipt, out_dir, *, expect):
         bad.append('wrong runtime')
     if not artifact.get('app_commit') or artifact.get('app_commit') == UNKNOWN:
         bad.append('app commit/digest not recorded')
+    if not artifact.get('runtime_commit') or \
+            artifact.get('runtime_commit') == UNKNOWN:
+        bad.append('runtime commit/digest not recorded')
+    elif artifact.get('runtime_commit') != expect['runtime_commit']:
+        bad.append('runtime commit does not match the installed runtime')
 
     if expect['lane'] == 'published-artifact':
         # Never infer source from the checked-out PR.
@@ -143,6 +154,16 @@ def verify(receipt, out_dir, *, expect):
         bad.append(f'app frozen on {state["screen"]} screen')
     if state.get('window_owner') != expect['app_id']:
         bad.append('window owner is not the target app (unrelated window)')
+    capture_window = state.get('capture_window') or {}
+    window_id = capture_window.get('window_id')
+    if not isinstance(window_id, str) or \
+            not re.fullmatch(r'0x[0-9a-fA-F]+', window_id):
+        bad.append('captured X11 window identity missing or invalid')
+    if capture_window.get('application_id') != expect['app_id'] or \
+            not capture_window.get('wm_class') or \
+            capture_window.get('selection') not in (
+                'app-pid', 'app-descendant', 'class-fallback'):
+        bad.append('captured window is not the target app')
     for key, value in want.items():
         if state.get(key) != value:
             bad.append(f'state assertion failed: {key} != {value!r}')
@@ -201,16 +222,25 @@ def write_receipt(args):
     candidate = args.lane == 'candidate-build'
     state, failures = read_state(args.state_file)
     failures += args.failure or []
+    capture_window, capture_failures = read_state(args.capture_window_file)
+    if capture_failures:
+        failures.extend(
+            failure.replace('app-state readback', 'capture-window evidence')
+            for failure in capture_failures)
+    else:
+        state['capture_window'] = capture_window
 
     def info(value, option):
         return value or flatpak_info(args.app_id, option)
 
+    runtime_ref = info(args.runtime, '--show-runtime')
     artifact = {
         'app_id': args.app_id,
         'ref': info(args.ref, '--show-ref'),
         'app_commit': info(args.commit, '--show-commit'),
-        'runtime': info(args.runtime, '--show-runtime'),
-        'runtime_commit': args.runtime_commit or UNKNOWN,
+        'runtime': runtime_ref,
+        'runtime_commit': (args.runtime_commit or
+                           flatpak_info(runtime_ref, '--show-commit')),
         'architecture': args.arch or UNKNOWN,
         'source': 'bundle' if candidate else 'remote',
     }
@@ -241,6 +271,111 @@ def write_receipt(args):
     return 0
 
 
+def capture_window(args):
+    """Run the app and record the unique visible X11 window the action selects."""
+    command = args.command[1:] if args.command[:1] == ['--'] else args.command
+    if not command:
+        print('capture-window: no app command supplied', file=sys.stderr)
+        return 2
+    try:
+        app = subprocess.Popen(command)
+    except OSError as exc:
+        print(f'capture-window: could not start app: {exc}', file=sys.stderr)
+        return 1
+
+    def stop_app(signum, _frame):
+        if app.poll() is None:
+            app.terminate()
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, stop_app)
+    signal.signal(signal.SIGINT, stop_app)
+
+    out_file = Path(args.out_file)
+    deadline = time.monotonic() + args.timeout
+    recorded = None
+    try:
+        while app.poll() is None:
+            selectors = (
+                ('app-pid', ['--pid', str(os.getpid())]),
+                ('app-descendant', [
+                    '--any-pid-descendant', str(os.getpid())]),
+                ('class-fallback', ['--class', '.']),
+            )
+            selected = None
+            for selection, selector in selectors:
+                try:
+                    windows = subprocess.run(
+                        ['xdotool', 'search', '--onlyvisible', *selector],
+                        capture_output=True, text=True, check=False, timeout=5)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f'capture-window: xdotool failed: {exc}',
+                          file=sys.stderr)
+                    return 1
+                if windows.returncode == 0:
+                    selected = (windows.stdout.split()[-1], selection)
+                    break
+                if windows.returncode != 1:
+                    print('capture-window: xdotool could not inspect windows: '
+                          f'{windows.stderr.strip()}', file=sys.stderr)
+                    return 1
+            if selected:
+                window_id, selection = selected
+                if recorded and recorded['window_id'] != window_id:
+                    print('capture-window: selected X11 window changed during '
+                          'capture', file=sys.stderr)
+                    return 1
+                try:
+                    properties = subprocess.run(
+                        ['xprop', '-id', window_id, '_GTK_APPLICATION_ID',
+                         'WM_CLASS'], capture_output=True, text=True,
+                        check=True, timeout=5)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f'capture-window: xprop failed: {exc}',
+                          file=sys.stderr)
+                    return 1
+                app_match = re.search(
+                    r'_GTK_APPLICATION_ID\([^)]*\)\s*=\s*"([^"]+)"',
+                    properties.stdout)
+                class_match = re.search(
+                    r'WM_CLASS\([^)]*\)\s*=\s*(.*)', properties.stdout)
+                classes = re.findall(
+                    r'"([^"]+)"', class_match.group(1)) if class_match else []
+                application_id = app_match.group(1) if app_match else None
+                if application_id != args.app_id and args.app_id in classes:
+                    application_id = args.app_id
+                if application_id != args.app_id or not classes:
+                    print('capture-window: selected window has the wrong '
+                          'application identity', file=sys.stderr)
+                    return 1
+                recorded = {
+                    'window_id': window_id,
+                    'application_id': application_id,
+                    'wm_class': classes[-1],
+                    'selection': selection,
+                }
+                out_file.parent.mkdir(parents=True, exist_ok=True)
+                temp_file = out_file.with_name(out_file.name + '.tmp')
+                temp_file.write_text(
+                    json.dumps(recorded, sort_keys=True) + '\n',
+                    encoding='utf-8')
+                temp_file.replace(out_file)
+            if recorded is None and time.monotonic() >= deadline:
+                print('capture-window: target window did not appear before '
+                      'the deadline', file=sys.stderr)
+                return 1
+            time.sleep(0.2)
+        return app.returncode
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest='cmd', required=True)
@@ -249,6 +384,7 @@ def main(argv=None):
     r.add_argument('--scenario', required=True, choices=sorted(SCENARIOS))
     r.add_argument('--out-dir', required=True)
     r.add_argument('--state-file', required=True)
+    r.add_argument('--capture-window-file', required=True)
     r.add_argument('--app-id', default='org.tunaos.tavern')
     r.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''))
     r.add_argument('--run-attempt',
@@ -266,6 +402,12 @@ def main(argv=None):
     r.add_argument('--failure', action='append')
     r.add_argument('--cleanup', action='store_true',
                    help='owned cleanup completed')
+    c = sub.add_parser('capture-window',
+                       help='run the app and record its selected X11 window')
+    c.add_argument('--app-id', default='org.tunaos.tavern')
+    c.add_argument('--out-file', required=True)
+    c.add_argument('--timeout', type=float, default=60)
+    c.add_argument('command', nargs=argparse.REMAINDER)
     v = sub.add_parser('verify', help='verify a receipt against expectations')
     v.add_argument('--receipt', required=True)
     v.add_argument('--out-dir', required=True)
@@ -275,16 +417,20 @@ def main(argv=None):
     v.add_argument('--run-attempt', required=True)
     v.add_argument('--app-id', default='org.tunaos.tavern')
     v.add_argument('--runtime', required=True)
+    v.add_argument('--runtime-commit', required=True)
     v.add_argument('--source-sha')
     v.add_argument('--bundle-sha256')
     args = parser.parse_args(argv)
     if args.cmd == 'receipt':
         return write_receipt(args)
+    if args.cmd == 'capture-window':
+        return capture_window(args)
     receipt = json.loads(Path(args.receipt).read_text())
     expect = {
         'lane': args.lane, 'scenario': args.scenario,
         'run_id': args.run_id, 'run_attempt': args.run_attempt,
         'app_id': args.app_id, 'runtime': args.runtime,
+        'runtime_commit': args.runtime_commit,
         'source_sha': args.source_sha, 'bundle_sha256': args.bundle_sha256,
     }
     failures = verify(receipt, args.out_dir, expect=expect)

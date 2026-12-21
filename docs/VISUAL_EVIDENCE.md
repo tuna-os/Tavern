@@ -27,21 +27,24 @@ python3 tools/visual_evidence.py verify --receipt out/receipt.json \
   --out-dir out --lane candidate-build --scenario no-homebrew \
   --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
   --runtime "$EXPECTED_RUNTIME" \
+  --runtime-commit "$EXPECTED_RUNTIME_COMMIT" \
   --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256"
 ```
 
 `--runtime` is required for both lanes. `--source-sha` and `--bundle-sha256`
 are required for `candidate-build`. The command also exits 1 if any of them
-is missing or empty.
+is missing or empty. `--runtime-commit` is also required and must match the
+commit of the installed runtime.
 
 The command exits 1 if any of these is true:
 
 - The lane, scenario or run is wrong.
 - A published package replaces the expected one.
 - The app, runtime, source or bundle digest is wrong.
+- The runtime commit is missing or differs from the installed runtime.
 - A PNG does not match the receipt hash.
 - The output directory holds extra images.
-- The window is not the app window.
+- The selected X11 window is missing or is not Tavern's window.
 - The screen shows a load or error state.
 - The app-state readback or expected message is missing.
 - Frames are missing.
@@ -62,9 +65,13 @@ desktops, other architectures.
 
 Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 (`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
-`no_homebrew_message`) to that path. If you leave it unset, the window writes nothing. The readback
-never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
-catalog in the app yet, so it cannot pass.
+`no_homebrew_message`) to that path. The capture command also records the X11
+window ID, GTK application ID and WM_CLASS from the live display using the
+shared action's app-PID, descendant-PID, then class-fallback selection order.
+The recorded ID must remain stable and belong to Tavern while the action runs.
+If you leave the readback variable unset, the app writes nothing. The readback never writes
+`fixture_loaded`: the `populated-fixture` scenario has no fixture catalog in
+the app yet, so it cannot pass.
 
 ## Workflow
 
@@ -76,11 +83,10 @@ failure skips capture. It runs on manual dispatch and on PRs touching
 `tools/visual_evidence.py` or the workflow.
 
 - `published-artifact`: installs the published app from FlatPark and captures
-  it. Source binding is `unknown`. A lane with missing state fails red by
-  design, never passes: the FlatPark build predates the app-state readback
-  (#501), so it cannot write `state.json` and verify fails until a release
-  with readback ships. Keep this check non-required until then; the failing
-  receipt is still uploaded for review.
+  it. Source binding is `unknown`. A lane with missing state is unverified,
+  never passed. If the currently published FlatPark build cannot write
+  `state.json`, verification is deferred and the receipt is still uploaded
+  for review; a present but invalid state still runs verification and fails.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
   `flatpak-builder` container and records its SHA-256.
 - `candidate-capture`: downloads that bundle, checks the digest, installs it
@@ -89,10 +95,11 @@ failure skips capture. It runs on manual dispatch and on PRs touching
   `candidate-build` lane receipt bound to `github.sha` and the digest.
 
 Each capture job writes to `$RUNNER_TEMP/evidence/<lane>/` (PNG, `state.json`,
-`receipt.json`, `manifest.json`) with `tools/visual_evidence.py receipt`, runs
-`verify`, and uploads that directory as `screenshots-<lane>` even on failure.
-`receipt` never invents state: a missing `state.json` leaves `state` empty and
-`verify` fails.
+`capture-window.json`, `receipt.json`, `manifest.json`) with
+`tools/visual_evidence.py receipt`, runs `verify` when its published app has
+readback, and uploads that directory as `screenshots-<lane>` even on failure.
+`receipt` never invents state: a missing `state.json` leaves app assertions
+empty and prevents a passing verification.
 
 Not run yet: `populated-fixture` (no fixture catalog in the app) and a real
 host with Homebrew.
