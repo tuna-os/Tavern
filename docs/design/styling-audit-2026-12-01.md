@@ -58,11 +58,11 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | S6 | P2 | `src/style.css:90-100` | Redefines `.success`, `.error` and `.warning`. libadwaita already provides them with correct contrast. | Delete | Fixed |
 | S7 | P2 | `src/style.css:142-150` | Forces `#ffffff` text on suggested and destructive buttons. Breaks custom accent colors that need dark text. | Delete | Fixed |
 | S8 | P3 | `src/style.css:16,27,80,167,233` | Hardcoded `rgba(0,0,0,...)` shadows. No named color exists, but use one `alpha(black, x)` token set. | Consolidate | Fixed |
-| S9 | P3 | `src/style.css:104` | `.medium-pill` duplicates libadwaita `.pill` with different padding (4/18) and its own hover filter. | Use `.pill` plus `.suggested-action`; drop `filter: brightness` | Judgment |
+| S9 | P3 | `src/style.css:104` | `.medium-pill` duplicates libadwaita `.pill` with different padding (4/18) and its own hover filter. | Use `.pill` plus `.suggested-action`; drop `filter: brightness` | Fixed (kept compact class; dropped custom hover/active effects) |
 | S10 | P3 | `package_tile.py:121` | `.formula-badge` is toggled in code but has no CSS rule. | Add a rule or remove the toggles | Fixed |
 | S11 | P3 | `package-tile.blp:31`, `package-details.blp:74` | `icon-dropshadow` (a `filter: drop-shadow`) is applied to symbolic fallback icons. It looks muddy on dark and costs a render pass per tile. | Apply only to full-color art | Fixed |
 | S12 | P2 | `package-tile.blp:27` | Every formula without art uses the same dark symbolic gear `application-x-executable-symbolic` at 48px. It is heavy next to colored icons (see `audit/browse-dark.png`). | Generate a letter or color avatar, or use a lighter `package-x-generic` | Judgment |
-| S13 | P2 | `package-tile.blp:146` vs `package-details.blp:127` | Tile Remove is a plain pill; details Remove is `destructive-action`. | Pick one. HIG suggests plain button plus a confirm. | Judgment |
+| S13 | P2 | `package-tile.blp:146` vs `package-details.blp:127` | Tile Remove is a plain pill; details Remove is `destructive-action`. | Pick one. HIG suggests plain button plus a confirm. | Fixed (plain Remove on tile and details) |
 | S14 | P3 | `browse-page.blp:74,83` and 8 more (`margin-start: 4` on headings) | Heading alignment hack against card edges. | Align with the FlowBox margin instead | Fixed |
 | S15 | P2 | `browse/search/tap max-children 3`, `installed 2`, `brewfile 4` | Column counts differ per page, so tiles change width page to page. | One shared policy | Judgment |
 | S16 | P2 | `tap_page.py:143,277-281,437-559`, `package_details.py:154`, `doctor_page.py` | Many user strings are not wrapped in `_()` (tap toasts, f-strings, package type). | Wrap and use `.format()` | Partly fixed |
@@ -163,8 +163,8 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | Severity | Count | Fixed in PR | Open or Judgment |
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
-| P2 | 23 | 8 | 15 |
-| P3 | 25 | 17 | 8 |
+| P2 | 23 | 9 | 14 |
+| P3 | 25 | 18 | 7 |
 
 Rows marked "Partly fixed" or "Strings fixed" count as open, because part of
 the work remains. W1 and D1 share one root cause but appear in both tables.
