@@ -1,6 +1,9 @@
 # test_package_tile.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import re
+from pathlib import Path
+
 import pytest
 from gi.repository import Gtk, GdkPixbuf
 from tavern.package_tile import TavernPackageTile
@@ -105,3 +108,14 @@ def test_package_tile_icon_pixbuf():
     tile.set_icon_pixbuf(None)
     assert tile.package_icon.get_icon_name() == 'application-x-executable-symbolic'
     assert not tile.package_icon.has_css_class('icon-dropshadow')
+
+
+def test_medium_pill_keeps_libadwaita_hover_and_active_states():
+    css = (Path(__file__).parents[1] / 'src' / 'style.css').read_text(encoding='utf-8')
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.DOTALL)
+    rules = [(selector.strip(), body)
+             for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+             if '.medium-pill' in selector]
+
+    assert [selector for selector, _ in rules] == ['.medium-pill']
+    assert 'transition' not in rules[0][1]

@@ -145,6 +145,13 @@ def test_package_details_empty(tmp_path, monkeypatch):
     assert details is not None
 
 
+def test_remove_button_is_a_plain_pill_like_the_tile():
+    details = TavernPackageDetails(package=None, backend=None, task_manager=None)
+
+    assert details.remove_button.has_css_class('pill')
+    assert not details.remove_button.has_css_class('destructive-action')
+
+
 @pytest.mark.parametrize('homepage', [
     'file:///etc/passwd',
     'smb://host/share',
