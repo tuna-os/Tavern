@@ -14,23 +14,49 @@ Two lanes produce screenshots and they must never be confused:
 A receipt is allowlisted JSON (no environment dump, no paths outside the
 output directory). ``verify`` is the acceptance oracle: it returns a list of
 failures, and an empty list is the only passing outcome.
+
+``capture-window`` mirrors the shared action's X11 selection order and keeps
+the app alive while checking that the selected window remains Tavern's. The
+action discards the wrapper's output and exit code, so the wrapper leaves both
+in ``capture-window-status.json`` for the receipt.
 """
 
 import argparse
 import hashlib
 import json
+import os
+import re
+import signal
+import struct
+import subprocess
 import sys
+import time
+import zlib
 from pathlib import Path
 
 SCHEMA_VERSION = 1
 LANES = ('published-artifact', 'candidate-build')
 SCENARIOS = {
     # scenario -> state assertions the app readback must contain
-    'no-homebrew': {'brew_available': False, 'brew_missing_banner_revealed': True},
-    'populated-fixture': {'brew_available': True, 'fixture_loaded': True},
+    'no-homebrew': {
+        'screen': 'browse', 'brew_available': False,
+        'brew_missing_banner_revealed': True,
+    },
+    'populated-fixture': {
+        'screen': 'browse', 'brew_available': True, 'fixture_loaded': True,
+    },
 }
 PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
 UNKNOWN = 'unknown'
+# GTK sets _GTK_APPLICATION_ID only when the app registered on a session bus.
+# Without one the WM_CLASS is all there is, and Tavern's is its program name.
+PROGRAM_NAME = 'tavern'
+CAPTURE_STATUS_FILE = 'capture-window-status.json'
+NO_HOMEBREW_MESSAGE = (
+    'Homebrew is not installed. Tavern requires Homebrew to install and '
+    'manage packages.')
+UNVERIFIED_PUBLISHED_READBACK = (
+    'UNVERIFIED: published artifact has no app-state readback')
 ALLOWED_KEYS = {
     'schema_version', 'lane', 'scenario', 'run', 'artifact', 'source',
     'environment', 'state', 'frames', 'failures', 'cleanup',
@@ -45,11 +71,136 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def png_dimensions(path):
+    """Validate a PNG frame and return its width and height."""
+    with open(path, 'rb') as handle:
+        if handle.read(len(PNG_MAGIC)) != PNG_MAGIC:
+            raise ValueError(f'{path} has an invalid PNG signature')
+        width = height = bit_depth = color_type = interlace = None
+        palette = False
+        saw_idat = False
+        ended_idat = False
+        image_data = []
+        while True:
+            chunk_header = handle.read(8)
+            if len(chunk_header) != 8:
+                raise ValueError(f'{path} has a truncated PNG chunk')
+            length, chunk_type = struct.unpack('!I4s', chunk_header)
+            if length > 0x7fffffff:
+                raise ValueError(f'{path} has an oversized PNG chunk')
+            chunk_data = handle.read(length)
+            crc_bytes = handle.read(4)
+            if len(chunk_data) != length or len(crc_bytes) != 4:
+                raise ValueError(f'{path} has a truncated PNG chunk')
+            expected_crc, = struct.unpack('!I', crc_bytes)
+            if zlib.crc32(chunk_type + chunk_data) & 0xffffffff != expected_crc:
+                raise ValueError(f'{path} has a PNG chunk with an invalid CRC')
+
+            if width is None:
+                if chunk_type != b'IHDR' or length != 13:
+                    raise ValueError(f'{path} has no valid PNG IHDR chunk')
+                (width, height, bit_depth, color_type, compression,
+                 filtering, interlace) = struct.unpack('!2I5B', chunk_data)
+                valid_depths = {
+                    0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
+                    4: (8, 16), 6: (8, 16),
+                }
+                if (not 0 < width <= 0x7fffffff or
+                        not 0 < height <= 0x7fffffff):
+                    raise ValueError(f'{path} has invalid PNG dimensions')
+                if (color_type not in valid_depths or
+                        bit_depth not in valid_depths[color_type] or
+                        compression != 0 or filtering != 0 or
+                        interlace not in (0, 1)):
+                    raise ValueError(f'{path} has invalid PNG IHDR data')
+            elif chunk_type == b'IHDR':
+                raise ValueError(f'{path} has a duplicate PNG IHDR chunk')
+
+            if chunk_type == b'PLTE':
+                if (saw_idat or palette or length == 0 or length > 768 or
+                        length % 3 or color_type in (0, 4)):
+                    raise ValueError(f'{path} has an invalid PNG palette')
+                palette = True
+            elif chunk_type == b'IDAT':
+                if ended_idat:
+                    raise ValueError(
+                        f'{path} has non-consecutive PNG IDAT chunks')
+                saw_idat = True
+                image_data.append(chunk_data)
+            else:
+                if saw_idat:
+                    ended_idat = True
+                if chunk_type == b'IEND':
+                    if length != 0 or not saw_idat:
+                        raise ValueError(f'{path} has an invalid PNG IEND chunk')
+                    if handle.read(1):
+                        raise ValueError(f'{path} has data after PNG IEND')
+                    break
+                if chunk_type not in (b'IHDR', b'PLTE') and \
+                        not (chunk_type[0] & 0x20):
+                    raise ValueError(f'{path} has an unknown critical PNG chunk')
+
+        if color_type == 3 and not palette:
+            raise ValueError(f'{path} has no PNG palette')
+
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+    passes = (((0, 0, 1, 1),) if not interlace else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)))
+    row_lengths = []
+    for x_start, y_start, x_step, y_step in passes:
+        pass_width = max(0, (width - x_start + x_step - 1) // x_step)
+        pass_height = max(0, (height - y_start + y_step - 1) // y_step)
+        if pass_width and pass_height:
+            row_length = 1 + (pass_width * channels * bit_depth + 7) // 8
+            row_lengths.extend([row_length] * pass_height)
+    expected_size = sum(row_lengths)
+    try:
+        decoder = zlib.decompressobj()
+        decoded = decoder.decompress(b''.join(image_data))
+        decoded += decoder.flush()
+    except zlib.error as exc:
+        raise ValueError(f'{path} has invalid PNG image data') from exc
+    if not decoder.eof or decoder.unused_data or len(decoded) != expected_size:
+        raise ValueError(f'{path} has invalid PNG image data length')
+    offset = 0
+    for row_length in row_lengths:
+        if decoded[offset] > 4:
+            raise ValueError(f'{path} has an invalid PNG row filter')
+        offset += row_length
+    return [width, height]
+
+
+def window_identity(application_id, wm_class, app_id):
+    """Which X11 property shows the window is ``app_id``'s, or None.
+
+    A present application ID decides alone; the class is only a fallback.
+    """
+    if application_id is not None:
+        return 'gtk-application-id' if application_id == app_id else None
+    return 'wm-class' if wm_class in (app_id, PROGRAM_NAME) else None
+
+
 def build_receipt(*, lane, scenario, run, artifact, source, environment,
                   state, out_dir, failures=(), cleanup=None):
     """Hash every PNG in ``out_dir`` into a receipt dict."""
     out_dir = Path(out_dir)
-    frames = {p.name: sha256_file(p) for p in sorted(out_dir.glob('*.png'))}
+    pngs = sorted(out_dir.glob('*.png'))
+    frames = {p.name: sha256_file(p) for p in pngs}
+    frame_sizes = {}
+    for png in pngs:
+        try:
+            frame_sizes[png.name] = png_dimensions(png)
+        except (OSError, ValueError):
+            # Preserve a receipt for failed captures; verify still rejects
+            # malformed frames, while valid PNG dimensions remain available.
+            continue
+    environment = dict(environment)
+    environment['render'] = {
+        'display': os.environ.get('DISPLAY') or UNKNOWN,
+        'frame_sizes': frame_sizes,
+        'screen': environment.pop('screen', UNKNOWN) or UNKNOWN,
+    }
     return {
         'schema_version': SCHEMA_VERSION,
         'lane': lane,
@@ -65,7 +216,7 @@ def build_receipt(*, lane, scenario, run, artifact, source, environment,
     }
 
 
-def verify(receipt, out_dir, *, expect):
+def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
     """Return failure strings; empty means the receipt is acceptable.
 
     ``expect`` carries what this run must have produced: ``lane``,
@@ -78,7 +229,7 @@ def verify(receipt, out_dir, *, expect):
     out_dir = Path(out_dir)
     bad = []
     required = ['lane', 'scenario', 'run_id', 'run_attempt', 'app_id',
-                'runtime']
+                'runtime', 'runtime_commit']
     if expect.get('lane') == 'candidate-build':
         required += ['source_sha', 'bundle_sha256']
     for key in required:
@@ -117,6 +268,11 @@ def verify(receipt, out_dir, *, expect):
         bad.append('wrong runtime')
     if not artifact.get('app_commit') or artifact.get('app_commit') == UNKNOWN:
         bad.append('app commit/digest not recorded')
+    if not artifact.get('runtime_commit') or \
+            artifact.get('runtime_commit') == UNKNOWN:
+        bad.append('runtime commit/digest not recorded')
+    elif artifact.get('runtime_commit') != expect['runtime_commit']:
+        bad.append('runtime commit does not match the installed runtime')
 
     if expect['lane'] == 'published-artifact':
         # Never infer source from the checked-out PR.
@@ -134,19 +290,40 @@ def verify(receipt, out_dir, *, expect):
             bad.append('candidate source binding missing')
 
     state = receipt.get('state') or {}
+    recorded_failures = receipt.get('failures') or []
+    unverified_published = (
+        allow_unverified_published and
+        expect['lane'] == 'published-artifact' and
+        not state.get('readback') and
+        'app-state readback file missing or unreadable' in recorded_failures)
     want = SCENARIOS.get(receipt.get('scenario'), {})
-    if not state.get('readback'):
-        bad.append('no app-state readback (window visibility is not enough)')
-    if state.get('screen') in ('loading', 'error'):
-        bad.append(f'app frozen on {state["screen"]} screen')
-    if state.get('window_owner') != expect['app_id']:
-        bad.append('window owner is not the target app (unrelated window)')
-    for key, value in want.items():
-        if state.get(key) != value:
-            bad.append(f'state assertion failed: {key} != {value!r}')
-    if receipt.get('scenario') == 'no-homebrew' and \
-            not state.get('no_homebrew_message'):
-        bad.append('expected no-Homebrew message missing')
+    if not unverified_published:
+        if not state.get('readback'):
+            bad.append('no app-state readback (window visibility is not enough)')
+        if state.get('screen') in ('loading', 'error'):
+            bad.append(f'app frozen on {state["screen"]} screen')
+        if state.get('window_owner') != expect['app_id']:
+            bad.append('window owner is not the target app (unrelated window)')
+    capture_window = state.get('capture_window') or {}
+    window_id = capture_window.get('window_id')
+    if not isinstance(window_id, str) or \
+            not re.fullmatch(r'0x[0-9a-fA-F]+', window_id):
+        bad.append('captured X11 window identity missing or invalid')
+    identity = window_identity(
+        capture_window.get('application_id'), capture_window.get('wm_class'),
+        expect['app_id'])
+    if not identity or capture_window.get('identity') != identity or \
+            not capture_window.get('wm_class') or \
+            capture_window.get('selection') not in (
+                'app-pid', 'app-descendant', 'class-fallback'):
+        bad.append('captured window is not the target app')
+    if not unverified_published:
+        for key, value in want.items():
+            if state.get(key) != value:
+                bad.append(f'state assertion failed: {key} != {value!r}')
+        if receipt.get('scenario') == 'no-homebrew' and \
+                state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
+            bad.append('expected no-Homebrew message missing or incorrect')
 
     frames = receipt.get('frames') or {}
     if not frames:
@@ -155,6 +332,8 @@ def verify(receipt, out_dir, *, expect):
     if on_disk != set(frames):
         bad.append('frames on disk differ from the receipt manifest '
                    f'(stale or foreign images: {sorted(on_disk ^ set(frames))})')
+    render = (receipt.get('environment') or {}).get('render') or {}
+    frame_sizes = render.get('frame_sizes') or {}
     for name, digest in frames.items():
         path = out_dir / name
         if not path.is_file():
@@ -162,19 +341,288 @@ def verify(receipt, out_dir, *, expect):
         with open(path, 'rb') as handle:
             if handle.read(8) != PNG_MAGIC:
                 bad.append(f'{name} is not a PNG')
+        try:
+            dimensions = png_dimensions(path)
+        except (OSError, ValueError) as exc:
+            bad.append(f'{name} is a malformed PNG: {exc}')
+        else:
+            if frame_sizes.get(name) != dimensions:
+                bad.append(f'{name} frame dimensions do not match receipt')
         if sha256_file(path) != digest:
             bad.append(f'{name} hash differs from receipt (stale PNG)')
 
-    if receipt.get('failures'):
-        bad.append(f'recorded failures: {receipt["failures"]}')
+    if unverified_published:
+        recorded_failures = [
+            failure for failure in recorded_failures
+            if failure != 'app-state readback file missing or unreadable']
+    if recorded_failures:
+        bad.append(f'recorded failures: {recorded_failures}')
     if not (receipt.get('cleanup') or {}).get('completed'):
         bad.append('owned-cleanup result missing or incomplete')
+    if unverified_published and not bad:
+        return [UNVERIFIED_PUBLISHED_READBACK]
     return bad
+
+
+def flatpak_info(app_id, option):
+    """One ``flatpak info --user --show-*`` value, or UNKNOWN."""
+    try:
+        out = subprocess.run(
+            ['flatpak', 'info', '--user', option, app_id],
+            capture_output=True, text=True, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return UNKNOWN
+    return out.stdout.strip() or UNKNOWN
+
+
+def read_state(path, label='app-state readback'):
+    """Return (state, failures). Never synthesizes: a gap stays a gap."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}, [f'{label} file missing or unreadable']
+    if not isinstance(data, dict):
+        return {}, [f'{label} is not an object']
+    return data, []
+
+
+def read_capture_window(path):
+    """Return (window, failures), including what the wrapper reported."""
+    window, failures = read_state(path, 'capture-window evidence')
+    status, status_failures = read_state(
+        Path(path).with_name(CAPTURE_STATUS_FILE), 'capture-window status')
+    failures += status_failures
+    if not status_failures and status.get('error') is not None:
+        failures.append(f'capture-window failed (exit status '
+                        f'{status.get("exit_status")}): {status["error"]}')
+    return window, failures
+
+
+def write_receipt(args):
+    out_dir = Path(args.out_dir)
+    candidate = args.lane == 'candidate-build'
+    state, failures = read_state(args.state_file)
+    failures += args.failure or []
+    capture_window, capture_failures = read_capture_window(
+        args.capture_window_file)
+    failures += capture_failures
+    if capture_window:
+        state['capture_window'] = capture_window
+
+    def info(value, option):
+        return value or flatpak_info(args.app_id, option)
+
+    runtime_ref = info(args.runtime, '--show-runtime')
+    artifact = {
+        'app_id': args.app_id,
+        'ref': info(args.ref, '--show-ref'),
+        'app_commit': info(args.commit, '--show-commit'),
+        'runtime': runtime_ref,
+        'runtime_commit': (args.runtime_commit or
+                           flatpak_info(runtime_ref, '--show-commit')),
+        'architecture': args.arch or UNKNOWN,
+        'source': 'bundle' if candidate else 'remote',
+    }
+    if candidate:
+        artifact['bundle_sha256'] = args.bundle_sha256 or UNKNOWN
+        source = {'binding': 'bundle-built-from-commit',
+                  'commit': args.source_sha or UNKNOWN}
+    else:
+        artifact['remote'] = args.remote or UNKNOWN
+        source = {'binding': UNKNOWN}
+    receipt = build_receipt(
+        lane=args.lane, scenario=args.scenario,
+        run={'id': args.run_id, 'attempt': args.run_attempt},
+        artifact=artifact, source=source,
+        environment={'capture_action': args.capture_action_rev or UNKNOWN,
+                     'runner': args.runner or UNKNOWN,
+                     'screen': args.screen or UNKNOWN},
+        state=state, out_dir=out_dir, failures=failures,
+        cleanup={'completed': bool(args.cleanup)},
+    )
+    (out_dir / 'receipt.json').write_text(
+        json.dumps(receipt, indent=2, sort_keys=True) + '\n')
+    manifest = {name: sha256_file(out_dir / name)
+                for name in sorted(p.name for p in out_dir.iterdir()
+                                   if p.is_file() and p.name != 'manifest.json')}
+    (out_dir / 'manifest.json').write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    print(f'wrote {out_dir / "receipt.json"}')
+    return 0
+
+
+class CaptureError(Exception):
+    """The wrapper cannot vouch for the captured window."""
+
+    def __init__(self, message, status=1):
+        super().__init__(message)
+        self.status = status
+
+
+def write_json(path, data):
+    """Replace ``path`` in one step, so no reader sees a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = path.with_name(path.name + '.tmp')
+    temp_file.write_text(json.dumps(data, sort_keys=True) + '\n',
+                         encoding='utf-8')
+    temp_file.replace(path)
+
+
+def select_window():
+    """Return (window id, selection) as the shared action picks it, or None."""
+    selectors = (
+        ('app-pid', ['--pid', str(os.getpid())]),
+        ('app-descendant', ['--any-pid-descendant', str(os.getpid())]),
+        ('class-fallback', ['--class', '.']),
+    )
+    for selection, selector in selectors:
+        try:
+            windows = subprocess.run(
+                ['xdotool', 'search', '--onlyvisible', *selector],
+                capture_output=True, text=True, check=False, timeout=5)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise CaptureError(f'xdotool failed: {exc}') from exc
+        if windows.returncode == 0:
+            window_id = windows.stdout.split()[-1]
+            if re.fullmatch(r'0[xX][0-9a-fA-F]+', window_id):
+                return f'0x{int(window_id, 16):x}', selection
+            if re.fullmatch(r'[0-9]+', window_id):
+                return f'0x{int(window_id, 10):x}', selection
+            raise CaptureError(
+                f'xdotool returned an invalid window ID: {window_id!r}')
+        if windows.returncode != 1:
+            raise CaptureError('xdotool could not inspect windows: '
+                               f'{windows.stderr.strip()}')
+    return None
+
+
+def inspect_window(window_id, selection, app_id):
+    """Return the capture-window record, or raise if it is not the app's."""
+    try:
+        properties = subprocess.run(
+            ['xprop', '-id', window_id, '_GTK_APPLICATION_ID', 'WM_CLASS'],
+            capture_output=True, text=True, check=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CaptureError(f'xprop failed: {exc}') from exc
+    app_match = re.search(
+        r'_GTK_APPLICATION_ID\([^)]*\)\s*=\s*"([^"]+)"', properties)
+    class_match = re.search(r'WM_CLASS\([^)]*\)\s*=\s*(.*)', properties)
+    classes = re.findall(
+        r'"([^"]+)"', class_match.group(1)) if class_match else []
+    application_id = app_match.group(1) if app_match else None
+    wm_class = classes[-1] if classes else None
+    identity = window_identity(application_id, wm_class, app_id)
+    if not identity or not wm_class:
+        raise CaptureError(
+            'selected window has the wrong application identity '
+            f'(_GTK_APPLICATION_ID {application_id!r}, WM_CLASS {classes!r})')
+    return {
+        'window_id': window_id,
+        'application_id': application_id,
+        'wm_class': wm_class,
+        'selection': selection,
+        'identity': identity,
+    }
+
+
+def watch_window(app, args):
+    """Record the app's window and check it until the action stops us."""
+    deadline = time.monotonic() + args.timeout
+    recorded = None
+    while app.poll() is None:
+        selected = select_window()
+        if selected:
+            if recorded and recorded['window_id'] != selected[0]:
+                raise CaptureError('selected X11 window changed during capture')
+            recorded = inspect_window(*selected, args.app_id)
+            write_json(Path(args.out_file), recorded)
+        elif recorded:
+            raise CaptureError('selected X11 window disappeared during capture')
+        elif time.monotonic() >= deadline:
+            raise CaptureError(
+                'target window did not appear before the deadline')
+        time.sleep(0.2)
+    raise CaptureError(
+        f'app exited with status {app.returncode} before the capture ended',
+        app.returncode)
+
+
+def capture_window(args):
+    """Run the app and record the unique visible X11 window the action selects.
+
+    The shared action ends a capture with SIGTERM, so that is the one clean
+    way out; every other exit leaves an error in the status file.
+    """
+    command = args.command[1:] if args.command[:1] == ['--'] else args.command
+    app = None
+
+    def stop(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    def report(status, error=None):
+        write_json(Path(args.out_file).with_name(CAPTURE_STATUS_FILE),
+                   {'exit_status': status, 'error': error})
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        if not command:
+            raise CaptureError('no app command supplied', 2)
+        try:
+            app = subprocess.Popen(command)
+        except OSError as exc:
+            raise CaptureError(f'could not start app: {exc}') from exc
+        watch_window(app, args)
+    except CaptureError as exc:
+        print(f'capture-window: {exc}', file=sys.stderr)
+        report(exc.status, str(exc))
+        return exc.status
+    except SystemExit as exc:
+        report(exc.code)
+        raise
+    finally:
+        if app and app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('receipt', help='write receipt.json and manifest.json')
+    r.add_argument('--lane', required=True, choices=LANES)
+    r.add_argument('--scenario', required=True, choices=sorted(SCENARIOS))
+    r.add_argument('--out-dir', required=True)
+    r.add_argument('--state-file', required=True)
+    r.add_argument('--capture-window-file', required=True)
+    r.add_argument('--app-id', default='org.tunaos.tavern')
+    r.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''))
+    r.add_argument('--run-attempt',
+                   default=os.environ.get('GITHUB_RUN_ATTEMPT', ''))
+    r.add_argument('--ref', help='default: flatpak info --show-ref')
+    r.add_argument('--commit', help='default: flatpak info --show-commit')
+    r.add_argument('--runtime', help='default: flatpak info --show-runtime')
+    r.add_argument('--runtime-commit')
+    r.add_argument('--arch')
+    r.add_argument('--remote')
+    r.add_argument('--capture-action-rev')
+    r.add_argument('--runner')
+    r.add_argument('--screen', help='display dimensions reported by xdpyinfo')
+    r.add_argument('--source-sha')
+    r.add_argument('--bundle-sha256')
+    r.add_argument('--failure', action='append')
+    r.add_argument('--cleanup', action='store_true',
+                   help='owned cleanup completed')
+    c = sub.add_parser('capture-window',
+                       help='run the app and record its selected X11 window')
+    c.add_argument('--app-id', default='org.tunaos.tavern')
+    c.add_argument('--out-file', required=True)
+    c.add_argument('--timeout', type=float, default=60)
+    c.add_argument('command', nargs=argparse.REMAINDER)
     v = sub.add_parser('verify', help='verify a receipt against expectations')
     v.add_argument('--receipt', required=True)
     v.add_argument('--out-dir', required=True)
@@ -184,17 +632,31 @@ def main(argv=None):
     v.add_argument('--run-attempt', required=True)
     v.add_argument('--app-id', default='org.tunaos.tavern')
     v.add_argument('--runtime', required=True)
+    v.add_argument('--runtime-commit', required=True)
     v.add_argument('--source-sha')
     v.add_argument('--bundle-sha256')
+    v.add_argument('--allow-unverified-published', action='store_true',
+                   help='report missing published app-state readback as '
+                        'unverified, not passed')
     args = parser.parse_args(argv)
+    if args.cmd == 'receipt':
+        return write_receipt(args)
+    if args.cmd == 'capture-window':
+        return capture_window(args)
     receipt = json.loads(Path(args.receipt).read_text())
     expect = {
         'lane': args.lane, 'scenario': args.scenario,
         'run_id': args.run_id, 'run_attempt': args.run_attempt,
         'app_id': args.app_id, 'runtime': args.runtime,
+        'runtime_commit': args.runtime_commit,
         'source_sha': args.source_sha, 'bundle_sha256': args.bundle_sha256,
     }
-    failures = verify(receipt, args.out_dir, expect=expect)
+    failures = verify(
+        receipt, args.out_dir, expect=expect,
+        allow_unverified_published=args.allow_unverified_published)
+    if failures == [UNVERIFIED_PUBLISHED_READBACK]:
+        print(UNVERIFIED_PUBLISHED_READBACK)
+        return 2
     for line in failures:
         print(f'FAIL: {line}', file=sys.stderr)
     if failures:

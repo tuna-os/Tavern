@@ -227,7 +227,7 @@ class TestWindowWritesVisualState:
         state = self._run(monkeypatch, tmp_path, False)
         assert state['brew_available'] is False
         assert state['brew_missing_banner_revealed'] is True
-        assert state['no_homebrew_message'] is True
+        assert state['no_homebrew_message'] == 'Homebrew is not installed'
         assert state['screen'] == 'installed'
         assert state['window_owner'] == 'org.tunaos.tavern'
 
@@ -235,7 +235,7 @@ class TestWindowWritesVisualState:
         state = self._run(monkeypatch, tmp_path, True)
         assert state['brew_available'] is True
         assert state['brew_missing_banner_revealed'] is False
-        assert state['no_homebrew_message'] is False
+        assert state['no_homebrew_message'] == ''
         assert state['window_owner'] == 'org.tunaos.tavern'
 
 
@@ -259,6 +259,23 @@ class TestVisibleScreenName:
     def test_main_reports_current_page(self):
         from tavern.window import TavernWindow
         assert TavernWindow._visible_screen_name(self._win('main', 'taps')) == 'taps'
+
+    def test_default_browse_page_is_written_to_visual_readback(
+            self, monkeypatch, tmp_path):
+        import json
+
+        from tavern.visual_state import ENV_VAR, write_visual_state
+        from tavern.window import TavernWindow
+
+        output = tmp_path / 'state.json'
+        monkeypatch.setenv(ENV_VAR, str(output))
+        screen = TavernWindow._visible_screen_name(
+            self._win('main', 'browse'))
+        write_visual_state(
+            'org.tunaos.tavern', False, True,
+            'Homebrew is not installed.', screen)
+
+        assert json.loads(output.read_text())['screen'] == 'browse'
 
     def test_unreadable_page_falls_back_to_outer(self):
         from tavern.window import TavernWindow

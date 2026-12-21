@@ -108,3 +108,14 @@ def test_flags_reusable_workflow_tag(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     write_workflow(tmp_path, '    uses: tuna-os/.github/.github/workflows/reusable.yml@main\n')
     assert check_supply_chain.main() == 1
+
+
+def test_actions_lock_keeps_legacy_refs_used_by_other_workflows():
+    lockfile = check_supply_chain.ROOT / '.github' / 'workflows' / 'actions.lock'
+    text = lockfile.read_text()
+    assert "'flatpak/flatpak-github-actions@v6.8':" in text
+    assert "'tuna-os/.github@main':" in text
+    assert ("'flatpak/flatpak-github-actions@"
+            "79327416609af08178ad73b352877e51450790b3':") in text
+    assert ("'tuna-os/.github@"
+            "6c76230bdd69e19634d9c74d5e3edbd8eacadd9f':") in text
