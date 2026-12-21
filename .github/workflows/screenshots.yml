@@ -66,6 +66,8 @@ jobs:
           # --socket=x11 so the sandbox can see the Xvfb the action started.
           # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
           # verifier checks app state and not just a PNG.
+          # The runner image ships Homebrew. The last two options hide it, on
+          # the host and in the sandbox, to set up the no-homebrew scenario.
           command: >-
             python3 tools/visual_evidence.py capture-window
             --app-id org.tunaos.tavern
@@ -73,6 +75,8 @@ jobs:
             flatpak run --user --socket=x11
             --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/published-artifact/state.json
             --filesystem=${{ runner.temp }}/evidence/published-artifact
+            --no-talk-name=org.freedesktop.Flatpak
+            --nofilesystem=/home/linuxbrew
             org.tunaos.tavern
           name: main-window
           out-dir: ${{ runner.temp }}/evidence/published-artifact
@@ -257,6 +261,8 @@ jobs:
           # --socket=x11 so the sandbox can see the Xvfb the action started.
           # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
           # verifier checks app state and not just a PNG.
+          # The runner image ships Homebrew. The last two options hide it, on
+          # the host and in the sandbox, to set up the no-homebrew scenario.
           command: >-
             python3 tools/visual_evidence.py capture-window
             --app-id org.tunaos.tavern
@@ -264,6 +270,8 @@ jobs:
             flatpak run --user --socket=x11
             --env=TAVERN_VISUAL_STATE_FILE=${{ runner.temp }}/evidence/candidate-build/state.json
             --filesystem=${{ runner.temp }}/evidence/candidate-build
+            --no-talk-name=org.freedesktop.Flatpak
+            --nofilesystem=/home/linuxbrew
             org.tunaos.tavern
           name: main-window
           out-dir: ${{ runner.temp }}/evidence/candidate-build

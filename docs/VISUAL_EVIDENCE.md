@@ -22,7 +22,10 @@ or capture.
 
 - `no-homebrew`: app reports `brew_available=false`, the missing-Homebrew
   banner shows, the no-Homebrew message is present, and the expected `browse`
-  screen is visible.
+  screen is visible. GitHub's Ubuntu images ship Homebrew, so both lanes hide
+  it: `flatpak run --no-talk-name=org.freedesktop.Flatpak` stops the app from
+  running host commands, and `--nofilesystem=/home/linuxbrew` removes the
+  prefix from the sandbox.
 - `populated-fixture`: the app loads a fixed fixture catalog. This is fixture
   state, not a real supported host with Homebrew; it must also show the
   expected `browse` screen.
@@ -63,7 +66,7 @@ The command exits 1 if any of these is true:
 - The app-state readback or expected message is missing (unless the published
   lane explicitly opts into the unverified outcome below).
 - Frames are missing.
-- The receipt records failures.
+- The receipt records failures, including any that `capture-window` reported.
 - The cleanup result is missing.
 
 ## Freshness and limits
@@ -77,8 +80,10 @@ frame dimensions, and the `xdpyinfo` screen dimensions when available (or
 
 Use a fresh output directory for each run. The verifier never accepts
 committed `docs/screenshots/` images as evidence, and CI never updates them.
-Not run yet: the populated fixture scenario (the app has no fixture catalog),
-a real supported host with Homebrew, other desktops, and other architectures.
+Not run yet: any interaction with the app and its readback (the lanes only
+look at the first screen), the populated fixture scenario (the app has no
+fixture catalog), a real supported host with Homebrew, other desktops, and
+other architectures.
 
 ## App-state readback
 
@@ -95,6 +100,27 @@ title does not pass.
 If you leave the readback variable unset, the app writes nothing. The readback
 never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
 catalog in the app yet, so it cannot pass.
+
+### Window identity
+
+GTK sets `_GTK_APPLICATION_ID` only when the app registers on a session bus,
+which a CI runner may not have. `capture-window.json` therefore records which
+property identified the window, in `identity`:
+
+- `gtk-application-id`: the property is present and is `org.tunaos.tavern`. If
+  it names another app, the window is rejected, whatever its class.
+- `wm-class`: the property is absent (`application_id` is `null`) and the
+  WM_CLASS is `tavern`, the program name, or the app ID. This is the weaker
+  evidence.
+
+### Capture errors
+
+The shared action discards the output and exit code of `capture-window`, so
+the action can pass although the command failed. The command writes both to
+`capture-window-status.json` as `exit_status` and `error`. `receipt` copies
+the error to `failures`; a missing status file is also a failure. A normal
+capture ends when the action sends SIGTERM: `exit_status` is 143 and `error`
+is `null`.
 
 ## Workflow
 
@@ -119,11 +145,11 @@ failure skips capture. It runs on manual dispatch and on PRs touching
   `candidate-build` lane receipt bound to `github.sha` and the digest.
 
 Each capture job writes to `$RUNNER_TEMP/evidence/<lane>/` (PNG, `state.json`,
-`capture-window.json`, `receipt.json`, `manifest.json`, `verify.log`) with
-`tools/visual_evidence.py receipt`, always runs `verify`, and uploads that
+`capture-window.json`, `capture-window-status.json`, `receipt.json`,
+`manifest.json`, `verify.log`) with `tools/visual_evidence.py receipt`, always runs `verify`, and uploads that
 directory as `screenshots-<lane>` even on failure. `receipt` never invents
 state: a missing `state.json` leaves app assertions empty and verification
 fails.
 
-Not run yet: `populated-fixture` (no fixture catalog in the app) and a real
-host with Homebrew.
+Not run yet: interaction with readback, `populated-fixture` (no fixture catalog
+in the app) and a real host with Homebrew.

@@ -16,7 +16,9 @@ output directory). ``verify`` is the acceptance oracle: it returns a list of
 failures, and an empty list is the only passing outcome.
 
 ``capture-window`` mirrors the shared action's X11 selection order and keeps
-the app alive while checking that the selected window remains Tavern's.
+the app alive while checking that the selected window remains Tavern's. The
+action discards the wrapper's output and exit code, so the wrapper leaves both
+in ``capture-window-status.json`` for the receipt.
 """
 
 import argparse
@@ -46,6 +48,10 @@ SCENARIOS = {
 }
 PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
 UNKNOWN = 'unknown'
+# GTK sets _GTK_APPLICATION_ID only when the app registered on a session bus.
+# Without one the WM_CLASS is all there is, and Tavern's is its program name.
+PROGRAM_NAME = 'tavern'
+CAPTURE_STATUS_FILE = 'capture-window-status.json'
 NO_HOMEBREW_MESSAGE = (
     'Homebrew is not installed. Tavern requires Homebrew to install and '
     'manage packages.')
@@ -163,6 +169,16 @@ def png_dimensions(path):
             raise ValueError(f'{path} has an invalid PNG row filter')
         offset += row_length
     return [width, height]
+
+
+def window_identity(application_id, wm_class, app_id):
+    """Which X11 property shows the window is ``app_id``'s, or None.
+
+    A present application ID decides alone; the class is only a fallback.
+    """
+    if application_id is not None:
+        return 'gtk-application-id' if application_id == app_id else None
+    return 'wm-class' if wm_class in (app_id, PROGRAM_NAME) else None
 
 
 def build_receipt(*, lane, scenario, run, artifact, source, environment,
@@ -293,7 +309,10 @@ def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
     if not isinstance(window_id, str) or \
             not re.fullmatch(r'0x[0-9a-fA-F]+', window_id):
         bad.append('captured X11 window identity missing or invalid')
-    if capture_window.get('application_id') != expect['app_id'] or \
+    identity = window_identity(
+        capture_window.get('application_id'), capture_window.get('wm_class'),
+        expect['app_id'])
+    if not identity or capture_window.get('identity') != identity or \
             not capture_window.get('wm_class') or \
             capture_window.get('selection') not in (
                 'app-pid', 'app-descendant', 'class-fallback'):
@@ -356,15 +375,27 @@ def flatpak_info(app_id, option):
     return out.stdout.strip() or UNKNOWN
 
 
-def read_state(path):
+def read_state(path, label='app-state readback'):
     """Return (state, failures). Never synthesizes: a gap stays a gap."""
     try:
         data = json.loads(Path(path).read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return {}, ['app-state readback file missing or unreadable']
+        return {}, [f'{label} file missing or unreadable']
     if not isinstance(data, dict):
-        return {}, ['app-state readback is not an object']
+        return {}, [f'{label} is not an object']
     return data, []
+
+
+def read_capture_window(path):
+    """Return (window, failures), including what the wrapper reported."""
+    window, failures = read_state(path, 'capture-window evidence')
+    status, status_failures = read_state(
+        Path(path).with_name(CAPTURE_STATUS_FILE), 'capture-window status')
+    failures += status_failures
+    if not status_failures and status.get('error') is not None:
+        failures.append(f'capture-window failed (exit status '
+                        f'{status.get("exit_status")}): {status["error"]}')
+    return window, failures
 
 
 def write_receipt(args):
@@ -372,12 +403,10 @@ def write_receipt(args):
     candidate = args.lane == 'candidate-build'
     state, failures = read_state(args.state_file)
     failures += args.failure or []
-    capture_window, capture_failures = read_state(args.capture_window_file)
-    if capture_failures:
-        failures.extend(
-            failure.replace('app-state readback', 'capture-window evidence')
-            for failure in capture_failures)
-    else:
+    capture_window, capture_failures = read_capture_window(
+        args.capture_window_file)
+    failures += capture_failures
+    if capture_window:
         state['capture_window'] = capture_window
 
     def info(value, option):
@@ -422,115 +451,137 @@ def write_receipt(args):
     return 0
 
 
-def capture_window(args):
-    """Run the app and record the unique visible X11 window the action selects."""
-    command = args.command[1:] if args.command[:1] == ['--'] else args.command
-    if not command:
-        print('capture-window: no app command supplied', file=sys.stderr)
-        return 2
+class CaptureError(Exception):
+    """The wrapper cannot vouch for the captured window."""
+
+    def __init__(self, message, status=1):
+        super().__init__(message)
+        self.status = status
+
+
+def write_json(path, data):
+    """Replace ``path`` in one step, so no reader sees a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = path.with_name(path.name + '.tmp')
+    temp_file.write_text(json.dumps(data, sort_keys=True) + '\n',
+                         encoding='utf-8')
+    temp_file.replace(path)
+
+
+def select_window():
+    """Return (window id, selection) as the shared action picks it, or None."""
+    selectors = (
+        ('app-pid', ['--pid', str(os.getpid())]),
+        ('app-descendant', ['--any-pid-descendant', str(os.getpid())]),
+        ('class-fallback', ['--class', '.']),
+    )
+    for selection, selector in selectors:
+        try:
+            windows = subprocess.run(
+                ['xdotool', 'search', '--onlyvisible', *selector],
+                capture_output=True, text=True, check=False, timeout=5)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise CaptureError(f'xdotool failed: {exc}') from exc
+        if windows.returncode == 0:
+            window_id = windows.stdout.split()[-1]
+            if re.fullmatch(r'0[xX][0-9a-fA-F]+', window_id):
+                return f'0x{int(window_id, 16):x}', selection
+            if re.fullmatch(r'[0-9]+', window_id):
+                return f'0x{int(window_id, 10):x}', selection
+            raise CaptureError(
+                f'xdotool returned an invalid window ID: {window_id!r}')
+        if windows.returncode != 1:
+            raise CaptureError('xdotool could not inspect windows: '
+                               f'{windows.stderr.strip()}')
+    return None
+
+
+def inspect_window(window_id, selection, app_id):
+    """Return the capture-window record, or raise if it is not the app's."""
     try:
-        app = subprocess.Popen(command)
-    except OSError as exc:
-        print(f'capture-window: could not start app: {exc}', file=sys.stderr)
-        return 1
+        properties = subprocess.run(
+            ['xprop', '-id', window_id, '_GTK_APPLICATION_ID', 'WM_CLASS'],
+            capture_output=True, text=True, check=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CaptureError(f'xprop failed: {exc}') from exc
+    app_match = re.search(
+        r'_GTK_APPLICATION_ID\([^)]*\)\s*=\s*"([^"]+)"', properties)
+    class_match = re.search(r'WM_CLASS\([^)]*\)\s*=\s*(.*)', properties)
+    classes = re.findall(
+        r'"([^"]+)"', class_match.group(1)) if class_match else []
+    application_id = app_match.group(1) if app_match else None
+    wm_class = classes[-1] if classes else None
+    identity = window_identity(application_id, wm_class, app_id)
+    if not identity or not wm_class:
+        raise CaptureError(
+            'selected window has the wrong application identity '
+            f'(_GTK_APPLICATION_ID {application_id!r}, WM_CLASS {classes!r})')
+    return {
+        'window_id': window_id,
+        'application_id': application_id,
+        'wm_class': wm_class,
+        'selection': selection,
+        'identity': identity,
+    }
 
-    def stop_app(signum, _frame):
-        if app.poll() is None:
-            app.terminate()
-        raise SystemExit(128 + signum)
 
-    signal.signal(signal.SIGTERM, stop_app)
-    signal.signal(signal.SIGINT, stop_app)
-
-    out_file = Path(args.out_file)
+def watch_window(app, args):
+    """Record the app's window and check it until the action stops us."""
     deadline = time.monotonic() + args.timeout
     recorded = None
+    while app.poll() is None:
+        selected = select_window()
+        if selected:
+            if recorded and recorded['window_id'] != selected[0]:
+                raise CaptureError('selected X11 window changed during capture')
+            recorded = inspect_window(*selected, args.app_id)
+            write_json(Path(args.out_file), recorded)
+        elif recorded:
+            raise CaptureError('selected X11 window disappeared during capture')
+        elif time.monotonic() >= deadline:
+            raise CaptureError(
+                'target window did not appear before the deadline')
+        time.sleep(0.2)
+    raise CaptureError(
+        f'app exited with status {app.returncode} before the capture ended',
+        app.returncode)
+
+
+def capture_window(args):
+    """Run the app and record the unique visible X11 window the action selects.
+
+    The shared action ends a capture with SIGTERM, so that is the one clean
+    way out; every other exit leaves an error in the status file.
+    """
+    command = args.command[1:] if args.command[:1] == ['--'] else args.command
+    app = None
+
+    def stop(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    def report(status, error=None):
+        write_json(Path(args.out_file).with_name(CAPTURE_STATUS_FILE),
+                   {'exit_status': status, 'error': error})
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     try:
-        while app.poll() is None:
-            selectors = (
-                ('app-pid', ['--pid', str(os.getpid())]),
-                ('app-descendant', [
-                    '--any-pid-descendant', str(os.getpid())]),
-                ('class-fallback', ['--class', '.']),
-            )
-            selected = None
-            for selection, selector in selectors:
-                try:
-                    windows = subprocess.run(
-                        ['xdotool', 'search', '--onlyvisible', *selector],
-                        capture_output=True, text=True, check=False, timeout=5)
-                except (OSError, subprocess.SubprocessError) as exc:
-                    print(f'capture-window: xdotool failed: {exc}',
-                          file=sys.stderr)
-                    return 1
-                if windows.returncode == 0:
-                    selected = (windows.stdout.split()[-1], selection)
-                    break
-                if windows.returncode != 1:
-                    print('capture-window: xdotool could not inspect windows: '
-                          f'{windows.stderr.strip()}', file=sys.stderr)
-                    return 1
-            if selected:
-                window_id, selection = selected
-                if re.fullmatch(r'0[xX][0-9a-fA-F]+', window_id):
-                    window_id = f'0x{int(window_id, 16):x}'
-                elif re.fullmatch(r'[0-9]+', window_id):
-                    window_id = f'0x{int(window_id, 10):x}'
-                else:
-                    print('capture-window: xdotool returned an invalid window '
-                          f'ID: {window_id!r}', file=sys.stderr)
-                    return 1
-                if recorded and recorded['window_id'] != window_id:
-                    print('capture-window: selected X11 window changed during '
-                          'capture', file=sys.stderr)
-                    return 1
-                try:
-                    properties = subprocess.run(
-                        ['xprop', '-id', window_id, '_GTK_APPLICATION_ID',
-                         'WM_CLASS'], capture_output=True, text=True,
-                        check=True, timeout=5)
-                except (OSError, subprocess.SubprocessError) as exc:
-                    print(f'capture-window: xprop failed: {exc}',
-                          file=sys.stderr)
-                    return 1
-                app_match = re.search(
-                    r'_GTK_APPLICATION_ID\([^)]*\)\s*=\s*"([^"]+)"',
-                    properties.stdout)
-                class_match = re.search(
-                    r'WM_CLASS\([^)]*\)\s*=\s*(.*)', properties.stdout)
-                classes = re.findall(
-                    r'"([^"]+)"', class_match.group(1)) if class_match else []
-                application_id = app_match.group(1) if app_match else None
-                if application_id != args.app_id and args.app_id in classes:
-                    application_id = args.app_id
-                if application_id != args.app_id or not classes:
-                    print('capture-window: selected window has the wrong '
-                          'application identity', file=sys.stderr)
-                    return 1
-                recorded = {
-                    'window_id': window_id,
-                    'application_id': application_id,
-                    'wm_class': classes[-1],
-                    'selection': selection,
-                }
-                out_file.parent.mkdir(parents=True, exist_ok=True)
-                temp_file = out_file.with_name(out_file.name + '.tmp')
-                temp_file.write_text(
-                    json.dumps(recorded, sort_keys=True) + '\n',
-                    encoding='utf-8')
-                temp_file.replace(out_file)
-            elif recorded is not None:
-                print('capture-window: selected X11 window disappeared during '
-                      'capture', file=sys.stderr)
-                return 1
-            if recorded is None and time.monotonic() >= deadline:
-                print('capture-window: target window did not appear before '
-                      'the deadline', file=sys.stderr)
-                return 1
-            time.sleep(0.2)
-        return app.returncode
+        if not command:
+            raise CaptureError('no app command supplied', 2)
+        try:
+            app = subprocess.Popen(command)
+        except OSError as exc:
+            raise CaptureError(f'could not start app: {exc}') from exc
+        watch_window(app, args)
+    except CaptureError as exc:
+        print(f'capture-window: {exc}', file=sys.stderr)
+        report(exc.status, str(exc))
+        return exc.status
+    except SystemExit as exc:
+        report(exc.code)
+        raise
     finally:
-        if app.poll() is None:
+        if app and app.poll() is None:
             app.terminate()
             try:
                 app.wait(timeout=5)
