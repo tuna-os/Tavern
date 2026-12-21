@@ -21,11 +21,11 @@ build or capture.
 ## Scenarios
 
 - `no-homebrew`: app reports `brew_available=false`, the missing-Homebrew
-  banner shows, the no-Homebrew message is present, and the expected `main`
+  banner shows, the no-Homebrew message is present, and the expected `browse`
   screen is visible.
 - `populated-fixture`: the app loads a fixed fixture catalog. This is fixture
   state, not a real supported host with Homebrew; it must also show the
-  expected `main` screen.
+  expected `browse` screen.
 
 ## Verification
 

@@ -37,7 +37,7 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
     png.write_bytes(png_bytes(3, 2))
     candidate = lane == 'candidate-build'
     state = {
-        'readback': True, 'window_owner': APP, 'screen': 'main',
+        'readback': True, 'window_owner': APP, 'screen': 'browse',
         'capture_window': {
             'window_id': '0x42', 'application_id': APP,
             'wm_class': 'org.tunaos.tavern', 'selection': 'app-pid',
@@ -76,6 +76,12 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
 @pytest.mark.parametrize('scenario', sorted(ve.SCENARIOS))
 def test_positive_control(tmp_path, lane, scenario):
     receipt, expect = make(tmp_path, lane, scenario)
+    assert ve.verify(receipt, tmp_path, expect=expect) == []
+
+
+def test_candidate_accepts_default_browse_readback(tmp_path):
+    receipt, expect = make(tmp_path, 'candidate-build')
+
     assert ve.verify(receipt, tmp_path, expect=expect) == []
 
 
@@ -260,7 +266,7 @@ def cli_receipt(tmp_path, lane, write_state=True, screen=None):
     state = tmp_path / 'state.json'
     if write_state:
         state.write_text(json.dumps({
-            'readback': True, 'window_owner': APP, 'screen': 'main',
+            'readback': True, 'window_owner': APP, 'screen': 'browse',
             'brew_available': False, 'brew_missing_banner_revealed': True,
             'no_homebrew_message': True}))
     capture_window = tmp_path / 'capture-window.json'
@@ -338,7 +344,7 @@ def test_published_workflow_verifies_the_installed_runtime():
 def test_cli_receipt_failure_flags_fail_verify(tmp_path):
     (tmp_path / 'main-window.png').write_bytes(png_bytes(3, 2))
     (tmp_path / 'state.json').write_text(json.dumps({
-        'readback': True, 'window_owner': APP, 'screen': 'main',
+        'readback': True, 'window_owner': APP, 'screen': 'browse',
         'brew_available': False, 'brew_missing_banner_revealed': True,
         'no_homebrew_message': True}))
     (tmp_path / 'capture-window.json').write_text(json.dumps({

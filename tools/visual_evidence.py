@@ -36,11 +36,11 @@ LANES = ('published-artifact', 'candidate-build')
 SCENARIOS = {
     # scenario -> state assertions the app readback must contain
     'no-homebrew': {
-        'screen': 'main', 'brew_available': False,
+        'screen': 'browse', 'brew_available': False,
         'brew_missing_banner_revealed': True,
     },
     'populated-fixture': {
-        'screen': 'main', 'brew_available': True, 'fixture_loaded': True,
+        'screen': 'browse', 'brew_available': True, 'fixture_loaded': True,
     },
 }
 PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
