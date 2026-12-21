@@ -15,6 +15,12 @@ name: Unreleased fixes
 # where the check was accepted for every publishing repository
 # (tuna-os/gtk-office-suite#2808). It is fetched at a pinned commit; move the
 # pin by hand when the script changes there.
+#
+# The flatpark job reads the other half: a release that FlatPark does not
+# carry. FlatPark picks a release up by itself some hours after the GitHub
+# Release, and the release parity gate does not wait for it. The job runs
+# tools/check-flatpark-release.py, which fails when FlatPark still serves an
+# older release 24 hours after the newest one.
 
 on:
   schedule:
@@ -67,3 +73,20 @@ jobs:
             --path ':(exclude).github' --path ':(exclude)docs' --path ':(exclude)*.md' \
             --path ':(exclude)tests' --path ':(exclude)tools' --path ':(exclude)scripts' \
             --path ':(exclude)changelog.d'
+
+  flatpark:
+    name: FlatPark carries the newest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # reads the newest GitHub Release; no write scope
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Fail when FlatPark is behind the newest release for over 24 hours
+        env:
+          GH_TOKEN: ${{ github.token }}  # for gh release view; read-only
+        run: python3 tools/check-flatpark-release.py
