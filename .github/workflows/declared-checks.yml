@@ -1,0 +1,13 @@
+name: Declared Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  declared-checks:
+    uses: tuna-os/.github/.github/workflows/declared-checks.yml@6c8c2ab1bb1f6b1e924b88e61d607709d50b291b # main
+    with:
+      blocking: true
