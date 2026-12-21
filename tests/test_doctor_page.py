@@ -1,10 +1,23 @@
 """The Doctor page renders reports and retries without real Homebrew calls."""
 from types import SimpleNamespace
 
+from gi.repository import Gtk
+
 from tavern import doctor, doctor_page
 from tavern.doctor import (
     parse_report, DoctorReport, DoctorIssue, DoctorBlock, DoctorFixStep, DoctorLink
 )
+
+
+def test_brew_doctor_heading_uses_title_2_style():
+    page = doctor_page.TavernDoctorPage()
+    heading = next(
+        widget for widget in _walk(page)
+        if isinstance(widget, Gtk.Label) and widget.get_label() == 'Brew Doctor'
+    )
+
+    assert heading.has_css_class('title-2')
+    assert not heading.has_css_class('title-1')
 
 
 def test_report_error_and_recovery(monkeypatch):

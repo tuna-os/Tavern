@@ -53,6 +53,20 @@ def _wait_for_visible_child(stack, child_name):
             time.sleep(0.01)
 
 
+def test_task_button_uses_standard_button_shape():
+    app = TavernApplication(
+        version="1.0.0",
+        application_id="org.tunaos.tavern.TestTaskButtonStyle",
+    )
+    app.register(None)
+
+    win = TavernWindow(application=app)
+    try:
+        assert not win.task_button.has_css_class("task-header-button")
+    finally:
+        win.close()
+
+
 def test_window_header_title_switches_at_narrow_width():
     app = TavernApplication(
         version="1.0.0",
