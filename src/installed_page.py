@@ -50,8 +50,12 @@ class TavernInstalledPage(Adw.Bin):
         self._sort = Gtk.DropDown.new_from_strings(
             [_('Name'), _('Updates first'), _('Type'), _('Tap'), _('Security advisories')])
         self._sort.set_tooltip_text(_('Sort installed packages'))
-        self._filter_button = Gtk.MenuButton(
-            icon_name='view-filter-symbolic', tooltip_text=_('More filters'))
+        self._filter_button = Gtk.MenuButton(tooltip_text=_('More filters'))
+        self._filter_button.set_child(Adw.ButtonContent(
+            icon_name='view-filter-symbolic', label=_('Filters')))
+        self._filter_button.add_css_class('flat')
+        self._filter_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [_('Filters')])
         popover = Gtk.Popover()
         filters_box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=8,

@@ -84,7 +84,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- | --- | --- |
 | B1 | P2 | `search-page.blp:41` | Custom `GtkText` in a `.search-box` frame, with its own focus ring, instead of `GtkSearchEntry`. It has no accessible label. Installed uses a real `SearchEntry`. | Use `SearchEntry` in the search bar pattern | Open |
 | B2 | P3 | `search-page.blp:142-145` | Bottom margin 30 and 40 off the scale. | 24 | Fixed |
-| B3 | P3 | `search_page.py:46` | The filter `MenuButton` next to the pills is a bare square that looks disabled while the query is empty. | Flat style, label "Filters" | Open |
+| B3 | P3 | `search_page.py:46` | The filter `MenuButton` next to the pills is a bare square that looks disabled while the query is empty. | Flat style, label "Filters" | Fixed |
 | B4 | P3 | `search-page.blp:74-78` | Filter row margins 4 and 8. | 6/12 | Fixed |
 
 ## Installed
@@ -147,7 +147,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | G1 | P2 | `task_panel.py:109-115` | Cancel and Output buttons: untranslated text, no accessible name on Output, full-weight buttons inside rows. | `flat`, translated labels | Fixed |
 | G2 | P3 | `task-panel.blp:30` | Empty state fills the 440x520 dialog with a 128px icon. | `compact` | Fixed |
 | G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Strings fixed; rest Open |
-| G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Open |
+| G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Partly fixed (margins; AdwDialog conversion Open) |
 | G5 | P3 | `tap_page.py:290-529` | Dialog text was not translatable. All use `AdwAlertDialog` with correct response order and appearance. | `_()` | Fixed |
 | G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Open |
 
@@ -164,7 +164,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
 | P2 | 23 | 8 | 15 |
-| P3 | 25 | 12 | 13 |
+| P3 | 25 | 13 | 12 |
 
 Rows marked "Partly fixed" or "Strings fixed" count as open, because part of
 the work remains. W1 and D1 share one root cause but appear in both tables.
