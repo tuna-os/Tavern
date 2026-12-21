@@ -193,6 +193,29 @@ def test_detail_renders_structured_blocks(monkeypatch):
     assert copied == ['test-copy']
 
 
+def test_copy_buttons_have_accessible_labels(monkeypatch):
+    from gi.repository import Gtk
+
+    labels = []
+    monkeypatch.setattr(
+        Gtk.Button, 'update_property',
+        lambda button, properties, values: labels.append(
+            (button.get_tooltip_text(), properties, values)),
+    )
+    page = doctor_page.TavernDoctorPage()
+    page._render_blocks((
+        DoctorBlock(type='command', value=(
+            DoctorFixStep('brew cleanup', ('cleanup',), needs_admin=False),
+        )),
+        DoctorBlock(type='data', value=('/path/to/item',)),
+    ))
+
+    assert labels == [
+        ('Copy Command', [Gtk.AccessibleProperty.LABEL], ['Copy Command']),
+        ('Copy Item', [Gtk.AccessibleProperty.LABEL], ['Copy Item']),
+    ]
+
+
 def test_link_block_opens_only_web_links(monkeypatch):
     from gi.repository import Gtk
     launched = []
