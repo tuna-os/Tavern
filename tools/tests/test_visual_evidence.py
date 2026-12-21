@@ -4,6 +4,7 @@ and a negative fixture for each rejection the acceptance contract names."""
 import copy
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -275,6 +276,17 @@ def test_cli_receipt_missing_state_file_fails_verify(tmp_path, lane):
     assert 'readback' not in receipt['state']
     failures = ve.verify(receipt, tmp_path, expect=cli_expect(lane))
     assert any('readback' in f for f in failures), failures
+
+
+def test_published_workflow_verifies_the_installed_runtime():
+    workflow = (Path(__file__).resolve().parents[2] /
+                '.github/workflows/screenshots.yml').read_text()
+    published_verify = workflow.split('name: Verify receipt', 1)[1].split(
+        'name: Build receipt', 1)[0]
+    assert 'flatpak info --user --show-runtime org.tunaos.tavern' \
+        in published_verify
+    assert '--runtime "$runtime"' in published_verify
+    assert '--runtime-commit "$runtime_commit"' in published_verify
 
 
 def test_cli_receipt_failure_flags_fail_verify(tmp_path):

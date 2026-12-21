@@ -118,13 +118,20 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
         run: |
           set -o pipefail
+          : > "$OUT_DIR/verify.log"
+          runtime="$(flatpak info --user --show-runtime org.tunaos.tavern \
+            2>>"$OUT_DIR/verify.log" || true)"
+          runtime_commit=""
+          if [ -n "$runtime" ]; then
+            runtime_commit="$(flatpak info --user --show-commit "$runtime" \
+              2>>"$OUT_DIR/verify.log" || true)"
+          fi
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --runtime org.gnome.Platform/x86_64/50 \
-            --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)" \
-            2>&1 | tee "$OUT_DIR/verify.log"
+            --runtime "$runtime" --runtime-commit "$runtime_commit" \
+            2>&1 | tee -a "$OUT_DIR/verify.log"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.

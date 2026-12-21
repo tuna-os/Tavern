@@ -72,6 +72,11 @@ dependencies:
         commit: 'sha1-79327416609af08178ad73b352877e51450790b3'
         owner_id: 19473042
         repo_id: 211923252
+    'flatpak/flatpak-github-actions@v6.8':
+        ref: 'v6.8'
+        commit: 'sha1-79327416609af08178ad73b352877e51450790b3'
+        owner_id: 19473042
+        repo_id: 211923252
     'github/codeql-action@33d7b85da1a04171e211befe2c739303b9a4c066':
         ref: 'v4.39.3'
         commit: 'sha1-33d7b85da1a04171e211befe2c739303b9a4c066'
@@ -84,6 +89,11 @@ dependencies:
         repo_id: 204253808
     'tuna-os/.github@6c76230bdd69e19634d9c74d5e3edbd8eacadd9f':
         ref: '6c76230bdd69e19634d9c74d5e3edbd8eacadd9f'
+        commit: 'sha1-6c76230bdd69e19634d9c74d5e3edbd8eacadd9f'
+        owner_id: 223733964
+        repo_id: 1187761922
+    'tuna-os/.github@main':
+        ref: 'main'
         commit: 'sha1-6c76230bdd69e19634d9c74d5e3edbd8eacadd9f'
         owner_id: 223733964
         repo_id: 1187761922

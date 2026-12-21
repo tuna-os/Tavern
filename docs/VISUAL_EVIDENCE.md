@@ -86,7 +86,9 @@ failure skips capture. It runs on manual dispatch and on PRs touching
 - `published-artifact`: installs the published app from FlatPark and captures
   it. Source binding is `unknown`. A lane with missing state is unverified,
   never passed; missing `state.json` fails verification. Verification output
-  is retained in `verify.log`, including failures.
+  is retained in `verify.log`, including failures. Its runtime ref and commit
+  are checked against the runtime installed for that published app, rather
+  than assuming the current candidate's runtime.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
   `flatpak-builder` container and records its SHA-256.
 - `candidate-capture`: downloads that bundle, checks the digest, installs it
