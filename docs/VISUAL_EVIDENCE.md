@@ -13,6 +13,11 @@ Screenshots only count when they say which artifact and scenario they show.
 A good published screenshot never qualifies a candidate. Each lane reports
 its own result.
 
+The `published-artifact` lane is expected to fail with
+`app-state readback file missing` until the published package includes #501.
+Keep this failure visible: the published lane does not gate the candidate
+build or capture.
+
 ## Scenarios
 
 - `no-homebrew`: app reports `brew_available=false`, the missing-Homebrew
@@ -59,6 +64,9 @@ The command exits 1 if any of these is true:
 A receipt is JSON (schema 1) with a fixed list of fields. The fields are lane,
 scenario, run id, run try number, artifact, source, environment, state, frame
 hashes, failures and cleanup. It holds no environment dump, secrets or user data.
+Its `environment.render` records `$DISPLAY` (or `unknown`), each PNG's IHDR
+frame dimensions, and the `xdpyinfo` screen dimensions when available (or
+`unknown`).
 
 Use a fresh output directory for each run. The verifier never accepts
 committed `docs/screenshots/` images as evidence, and CI never updates them.

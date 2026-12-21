@@ -68,7 +68,7 @@ dependencies:
         owner_id: 16208487
         repo_id: 399925381
     'flatpak/flatpak-github-actions@79327416609af08178ad73b352877e51450790b3':
-        ref: '79327416609af08178ad73b352877e51450790b3'
+        ref: 'v6.8'
         commit: 'sha1-79327416609af08178ad73b352877e51450790b3'
         owner_id: 19473042
         repo_id: 211923252
@@ -88,7 +88,7 @@ dependencies:
         owner_id: 2242
         repo_id: 204253808
     'tuna-os/.github@6c76230bdd69e19634d9c74d5e3edbd8eacadd9f':
-        ref: '6c76230bdd69e19634d9c74d5e3edbd8eacadd9f'
+        ref: 'main'
         commit: 'sha1-6c76230bdd69e19634d9c74d5e3edbd8eacadd9f'
         owner_id: 223733964
         repo_id: 1187761922

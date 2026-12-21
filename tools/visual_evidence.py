@@ -25,6 +25,7 @@ import json
 import os
 import re
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -58,11 +59,40 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def png_dimensions(path):
+    """Read width and height from a PNG's IHDR chunk."""
+    with open(path, 'rb') as handle:
+        header = handle.read(24)
+    if (len(header) != 24 or header[:8] != PNG_MAGIC or
+            struct.unpack('!I', header[8:12])[0] != 13 or
+            header[12:16] != b'IHDR'):
+        raise ValueError(f'{path} has no valid PNG IHDR chunk')
+    width, height = struct.unpack('!2I', header[16:24])
+    if not width or not height:
+        raise ValueError(f'{path} has invalid PNG dimensions')
+    return [width, height]
+
+
 def build_receipt(*, lane, scenario, run, artifact, source, environment,
                   state, out_dir, failures=(), cleanup=None):
     """Hash every PNG in ``out_dir`` into a receipt dict."""
     out_dir = Path(out_dir)
-    frames = {p.name: sha256_file(p) for p in sorted(out_dir.glob('*.png'))}
+    pngs = sorted(out_dir.glob('*.png'))
+    frames = {p.name: sha256_file(p) for p in pngs}
+    frame_sizes = {}
+    for png in pngs:
+        try:
+            frame_sizes[png.name] = png_dimensions(png)
+        except ValueError:
+            # Preserve a receipt for failed captures; verify still rejects
+            # malformed frames, while valid PNG dimensions remain available.
+            continue
+    environment = dict(environment)
+    environment['render'] = {
+        'display': os.environ.get('DISPLAY') or UNKNOWN,
+        'frame_sizes': frame_sizes,
+        'screen': environment.pop('screen', UNKNOWN) or UNKNOWN,
+    }
     return {
         'schema_version': SCHEMA_VERSION,
         'lane': lane,
@@ -261,7 +291,8 @@ def write_receipt(args):
         run={'id': args.run_id, 'attempt': args.run_attempt},
         artifact=artifact, source=source,
         environment={'capture_action': args.capture_action_rev or UNKNOWN,
-                     'runner': args.runner or UNKNOWN},
+                     'runner': args.runner or UNKNOWN,
+                     'screen': args.screen or UNKNOWN},
         state=state, out_dir=out_dir, failures=failures,
         cleanup={'completed': bool(args.cleanup)},
     )
@@ -414,6 +445,7 @@ def main(argv=None):
     r.add_argument('--remote')
     r.add_argument('--capture-action-rev')
     r.add_argument('--runner')
+    r.add_argument('--screen', help='display dimensions reported by xdpyinfo')
     r.add_argument('--source-sha')
     r.add_argument('--bundle-sha256')
     r.add_argument('--failure', action='append')

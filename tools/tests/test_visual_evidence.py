@@ -4,6 +4,8 @@ and a negative fixture for each rejection the acceptance contract names."""
 import copy
 import json
 import os
+import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -17,9 +19,22 @@ SHA = 'a' * 40
 BUNDLE = 'b' * 64
 
 
+def png_bytes(width, height):
+    def chunk(name, data):
+        body = name + data
+        return (struct.pack('!I', len(data)) + body +
+                struct.pack('!I', zlib.crc32(body) & 0xffffffff))
+
+    return (ve.PNG_MAGIC + chunk(
+        b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0)) +
+        chunk(b'IDAT', zlib.compress(
+            (b'\x00' + b'\x00' * (width * 3)) * height)) +
+        chunk(b'IEND', b''))
+
+
 def make(tmp_path, lane, scenario='no-homebrew', **over):
     png = tmp_path / 'main-window.png'
-    png.write_bytes(ve.PNG_MAGIC + b'frame-bytes')
+    png.write_bytes(png_bytes(3, 2))
     candidate = lane == 'candidate-build'
     state = {
         'readback': True, 'window_owner': APP, 'screen': 'main',
@@ -240,8 +255,8 @@ def test_cli_roundtrip(tmp_path, capsys):
 
 # --- receipt subcommand: build with the CLI, feed to verify ---------------
 
-def cli_receipt(tmp_path, lane, write_state=True):
-    (tmp_path / 'main-window.png').write_bytes(ve.PNG_MAGIC + b'frame')
+def cli_receipt(tmp_path, lane, write_state=True, screen=None):
+    (tmp_path / 'main-window.png').write_bytes(png_bytes(3, 2))
     state = tmp_path / 'state.json'
     if write_state:
         state.write_text(json.dumps({
@@ -264,6 +279,8 @@ def cli_receipt(tmp_path, lane, write_state=True):
         argv += ['--source-sha', SHA, '--bundle-sha256', BUNDLE]
     else:
         argv += ['--remote', 'flatpark']
+    if screen:
+        argv += ['--screen', screen]
     assert ve.main(argv) == 0
     return json.loads((tmp_path / 'receipt.json').read_text())
 
@@ -280,7 +297,23 @@ def cli_expect(lane):
 def test_cli_receipt_positive_control(tmp_path, lane):
     receipt = cli_receipt(tmp_path, lane)
     assert (tmp_path / 'manifest.json').is_file()
+    assert receipt['environment']['render']['screen'] == 'unknown'
     assert ve.verify(receipt, tmp_path, expect=cli_expect(lane)) == []
+
+
+def test_receipt_records_png_frame_size_and_verifies(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv('DISPLAY', ':77')
+    receipt = cli_receipt(
+        tmp_path, 'published-artifact', screen='1024x768x24')
+
+    assert receipt['environment']['render'] == {
+        'display': ':77',
+        'frame_sizes': {'main-window.png': [3, 2]},
+        'screen': '1024x768x24',
+    }
+    assert ve.verify(
+        receipt, tmp_path, expect=cli_expect('published-artifact')) == []
 
 
 @pytest.mark.parametrize('lane', ve.LANES)
@@ -303,7 +336,7 @@ def test_published_workflow_verifies_the_installed_runtime():
 
 
 def test_cli_receipt_failure_flags_fail_verify(tmp_path):
-    (tmp_path / 'main-window.png').write_bytes(ve.PNG_MAGIC + b'frame')
+    (tmp_path / 'main-window.png').write_bytes(png_bytes(3, 2))
     (tmp_path / 'state.json').write_text(json.dumps({
         'readback': True, 'window_owner': APP, 'screen': 'main',
         'brew_available': False, 'brew_missing_banner_revealed': True,
