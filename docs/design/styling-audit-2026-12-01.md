@@ -93,7 +93,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- | --- | --- |
 | I1 | P2 | `installed-page.blp:58-70` vs `76-79` | The search toolbar is not clamped, while the list is clamped; at 1100px the search box spans the window and the tiles sit in the middle. At narrow width only the list margin changed. | Put the toolbar inside the same `AdwClamp`; narrow margin now applied | Partly fixed |
 | I2 | P3 | `installed-page.blp:63-64` | Toolbar margins 10 and 2. | 12 and 6 | Fixed |
-| I3 | P3 | `installed_page.py:49-55` | Two dropdowns and a filter button on one line at 360. Not checked at 360 because of the window minimum. | Re-check after W1 | Open |
+| I3 | P3 | `installed_page.py:49-55` | Two dropdowns and a filter button on one line at 360. Not checked at 360 because of the window minimum. | Stack the controls below search at the narrow breakpoint; dropdown labels ellipsize to fit. | Fixed |
 
 ## Taps
 
@@ -164,7 +164,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
 | P2 | 23 | 8 | 15 |
-| P3 | 25 | 13 | 12 |
+| P3 | 25 | 14 | 11 |
 
 Rows marked "Partly fixed" or "Strings fixed" count as open, because part of
 the work remains. W1 and D1 share one root cause but appear in both tables.

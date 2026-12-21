@@ -20,6 +20,15 @@ def test_filter_button_has_visible_label():
     assert page._filter_button.get_tooltip_text() == 'More filters'
 
 
+def test_installed_toolbar_fits_narrow_width():
+    page = TavernInstalledPage()
+    page.installed_toolbar.set_orientation(Gtk.Orientation.VERTICAL)
+
+    minimum_width, _ = page.installed_toolbar.measure(Gtk.Orientation.HORIZONTAL, -1)
+
+    assert minimum_width <= 344
+
+
 def test_installed_page_refresh_and_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
     
