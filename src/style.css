@@ -9,7 +9,7 @@
 
 .package-tile:hover {
   background-color: alpha(@window_fg_color, 0.05);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 8px alpha(black, 0.12);
 }
 
 /* .activating is added/removed in Python on gesture press/release */
@@ -20,7 +20,7 @@
 
 /* ===== Icon drop shadow ===== */
 .icon-dropshadow {
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.30));
+  filter: drop-shadow(0 2px 6px alpha(black, 0.30));
 }
 
 /* ===== Badges ===== */
@@ -73,7 +73,7 @@
   padding: 6px 10px;
   background-color: @card_bg_color;
   border: 1px solid alpha(@borders, 0.5);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+  box-shadow: 0 1px 3px alpha(black, 0.07);
 }
 
 .search-box:focus-within {
@@ -145,7 +145,7 @@ button.medium-pill:active {
   background-color: @card_bg_color;
   border-radius: 12px;
   border: 1px solid alpha(@borders, 0.7);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 4px 12px alpha(black, 0.05);
   margin-top: 4px;
 }
 
@@ -182,12 +182,12 @@ button.medium-pill:active {
 
 /* ===== Lightbox ===== */
 .lightbox-overlay {
-  background-color: rgba(0, 0, 0, 0.85);
+  background-color: alpha(black, 0.85);
   transition: all 300ms ease;
 }
 
 .lightbox-image {
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 40px alpha(black, 0.5);
   transition: transform 150ms ease-out;
 }
 
@@ -211,7 +211,7 @@ button.medium-pill:active {
 
 .clickable-screenshot:hover {
   transform: scale(1.02);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 12px alpha(black, 0.2);
 }
 
 /* ===== Header task button ===== */

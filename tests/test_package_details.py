@@ -47,6 +47,7 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     # Instantiation of details page
     details = TavernPackageDetails(package=pkg_rg, backend=backend, task_manager=task_manager)
     assert details is not None
+    assert not details.detail_icon.has_css_class('icon-dropshadow')
     assert details.get_title() == 'ripgrep'
     assert sorted(requested) == [
         'fetch_icon_async', 'fetch_readme_async', 'fetch_screenshot_async',
@@ -71,6 +72,7 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     
     # Test callbacks: Icon, Screenshot, Info loaded
     details._on_icon_fetched(pkg_rg, pixbuf)
+    assert details.detail_icon.has_css_class('icon-dropshadow')
     details._on_screenshot_fetched(pkg_rg, pixbuf)
     assert details.screenshot_bin.get_visible() is True
     

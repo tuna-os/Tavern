@@ -89,11 +89,19 @@ def test_package_tile_property_listeners():
 def test_package_tile_icon_pixbuf():
     pkg = Package({'name': 'ripgrep'}, 'formula')
     tile = TavernPackageTile(pkg)
-    
-    # Call with None
+
+    assert not tile.package_icon.has_css_class('icon-dropshadow')
+
+    # A missing image restores the symbolic fallback without its shadow.
     tile.set_icon_pixbuf(None)
+    assert tile.package_icon.get_icon_name() == 'application-x-executable-symbolic'
+    assert not tile.package_icon.has_css_class('icon-dropshadow')
     
     # Call with a valid pixbuf
     pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 32, 32)
     tile.set_icon_pixbuf(pixbuf)
-    # Shouldn't raise any exception
+    assert tile.package_icon.has_css_class('icon-dropshadow')
+
+    tile.set_icon_pixbuf(None)
+    assert tile.package_icon.get_icon_name() == 'application-x-executable-symbolic'
+    assert not tile.package_icon.has_css_class('icon-dropshadow')
