@@ -214,11 +214,6 @@ button.medium-pill:active {
   box-shadow: 0 4px 12px alpha(black, 0.2);
 }
 
-/* ===== Header task button ===== */
-.task-header-button {
-  border-radius: 999px;
-}
-
 .task-count-badge {
   font-weight: 700;
   min-width: 18px;

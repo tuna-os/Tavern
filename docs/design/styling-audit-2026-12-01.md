@@ -74,7 +74,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | W1 | P1 | `window.blp:149`, `doctor-page.blp:93` | Window minimum width was 613px, although `width-request` is 360. `AdwViewStack` measures every page, and the Doctor page needed 613px. | See D1 | Fixed |
 | W2 | P3 | `window.blp:15` | Under 600sp the view switcher is hidden and the header bar has no title. | Show `AdwWindowTitle` at narrow widths | Fixed |
 | W3 | P3 | `window.blp:82-87` | `label: _("")` is a translatable empty string. gettext returns the PO header for it. | Remove the property | Fixed |
-| W4 | P3 | `style.css` `.task-header-button` | 999px radius on one flat header button; the others use the standard shape. | Drop the class | Judgment |
+| W4 | P3 | `style.css` `.task-header-button` | 999px radius on one flat header button; the others use the standard shape. | Drop the class | Fixed (dropped the class) |
 | W5 | P3 | `window.blp:208` | "Maintenance…" has an ellipsis but opens a page. | Remove the ellipsis (changes msgid) | Fixed |
 | W6 | P2 | `window.blp:109-136`, `browse-page.blp:28`, `installed-page.blp:28`, `package-details.blp:25`, `brewfile-page.blp:15` | Five hand-built spinner screens; Installed has no text. | `AdwStatusPage` with a spinner (`AdwSpinner` on 1.6+) | Open |
 
@@ -112,7 +112,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | D2 | P2 | `doctor-page.blp:112` | Selectable findings use `boxed-list`, which has no good selected state. | `navigation-sidebar` | Open |
 | D3 | P2 | `doctor-page.blp:66-72`, `doctor_page.py` | brew stderr progress text ("==> Downloading…") appears in red as the error label. | Show only real failures as errors | Open |
 | D4 | P2 | `doctor-page.blp:148-158` | Empty detail pane is a bare label. | `AdwStatusPage` (compact) | Open |
-| D5 | P3 | `doctor-page.blp:27` | `title-1` "Brew Doctor" repeats the tab name; other pages use `title-2`. | Drop or demote | Judgment |
+| D5 | P3 | `doctor-page.blp:27` | `title-1` "Brew Doctor" repeats the tab name; other pages use `title-2`. | Drop or demote | Fixed (demoted to `title-2`) |
 | D6 | P3 | `doctor_page.py:245,286` | Copy buttons have a tooltip but no accessible label. | Add | Fixed |
 
 ## Package details
@@ -147,7 +147,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | G1 | P2 | `task_panel.py:109-115` | Cancel and Output buttons: untranslated text, no accessible name on Output, full-weight buttons inside rows. | `flat`, translated labels | Fixed |
 | G2 | P3 | `task-panel.blp:30` | Empty state fills the 440x520 dialog with a 128px icon. | `compact` | Fixed |
 | G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Strings fixed; rest Open |
-| G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Partly fixed (margins; AdwDialog conversion Open) |
+| G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Fixed (margins fixed in #507; remains an `AdwWindow` for its fullscreen toplevel) |
 | G5 | P3 | `tap_page.py:290-529` | Dialog text was not translatable. All use `AdwAlertDialog` with correct response order and appearance. | `_()` | Fixed |
 | G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Open |
 
@@ -164,7 +164,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
 | P2 | 23 | 8 | 15 |
-| P3 | 25 | 14 | 11 |
+| P3 | 25 | 17 | 8 |
 
 Rows marked "Partly fixed" or "Strings fixed" count as open, because part of
 the work remains. W1 and D1 share one root cause but appear in both tables.
