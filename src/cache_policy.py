@@ -35,6 +35,9 @@ class CacheManager:
     def __init__(self, root, max_bytes=256 * 1024 * 1024):
         self.root = Path(root).resolve()
         self.max_bytes = int(max_bytes)
+        # True when this manager discarded the cache for a schema change. The
+        # owner of state.db must then empty it too (clear() leaves it alone).
+        self.schema_reset = False
         self.root.mkdir(parents=True, exist_ok=True)
         self._write_version_marker()
 
@@ -43,6 +46,7 @@ class CacheManager:
         if marker.exists() and marker.read_text(encoding='utf-8').strip() == str(self.SCHEMA_VERSION):
             return
         self.clear()
+        self.schema_reset = True
         marker.write_text(f'{self.SCHEMA_VERSION}\n', encoding='utf-8')
 
     def _safe_path(self, path):

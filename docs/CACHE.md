@@ -1,8 +1,9 @@
 # Cache lifecycle
 
-Tavern keeps metadata and media below the platform cache directory (`$XDG_CACHE_HOME/tavern` on Linux). Tavern clears the directory when the cache schema changes.
+Tavern keeps metadata and media below the platform cache directory (`$XDG_CACHE_HOME/tavern` on Linux). When the cache schema changes, Tavern clears the directory and empties `state.db`.
 
 - Tavern refreshes catalogs after 12 hours, curation after 6 hours, and tap metadata after 24 hours.
+- The catalog age is the age of the last download, whichever store holds the catalog. A copy that Tavern makes from JSON into `state.db` keeps the file's age. The background check and the refresh itself read the same clock.
 - The background refresh replaces the catalogs after 4 hours. It examines the age every 2 hours.
 - The file `src/cache_policy.py` contains the times for the cache files.
 - Version history has a 24-hour TTL. Tavern keeps the last good Doctor report for one hour,
@@ -24,6 +25,6 @@ Tavern also keeps a SQLite database, `state.db`, in the same directory. The file
 
 ## Clear Cache
 
-Preferences shows the current cache size and offers **Clear Cache**. A cache reset affects only downloaded metadata, images, and `state.db`. It never uninstalls packages or removes Homebrew state.
+Preferences shows the current cache size and offers **Clear Cache**. A cache reset affects only downloaded metadata, images, and the contents of `state.db`. It never uninstalls packages or removes Homebrew state.
 
-Clear Cache deletes `state.db`, but the open connection continues to use the deleted file until Tavern stops (#398). Restart Tavern after Clear Cache to start with an empty cache.
+Clear Cache empties `state.db` through its open connection, so the cache starts empty without a restart (#402).

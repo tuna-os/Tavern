@@ -1,0 +1,1 @@
+The catalog now has one freshness clock. A catalog copied from `formulae.json` into `state.db` keeps the file's age, the background refresher and `refresh_cache_files()` agree on whether it is stale, and a cache schema change also empties `state.db`.
