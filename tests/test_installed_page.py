@@ -2,11 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import pytest
-from gi.repository import Gtk, GLib
+from gi.repository import Adw, Gtk, GLib
 from tavern.installed_page import TavernInstalledPage
 from tavern.backend import Package, BrewBackend
 from tavern.task_manager import TaskManager
 from tavern.package_tile import TavernPackageTile
+
+
+def test_filter_button_has_visible_label():
+    page = TavernInstalledPage()
+
+    content = page._filter_button.get_child()
+    assert isinstance(content, Adw.ButtonContent)
+    assert content.get_icon_name() == 'view-filter-symbolic'
+    assert content.get_label() == 'Filters'
+    assert page._filter_button.has_css_class('flat')
+    assert page._filter_button.get_tooltip_text() == 'More filters'
+
 
 def test_installed_page_refresh_and_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

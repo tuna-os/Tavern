@@ -14,6 +14,11 @@ def test_lightbox_initialization(paintable):
     lightbox = TavernScreenshotLightbox(paintable)
     assert lightbox is not None
     assert lightbox._paintable == paintable
+    controls = lightbox.get_content().get_last_child()
+    assert controls.get_margin_top() == 12
+    assert controls.get_margin_end() == 12
+    assert controls.get_margin_bottom() == 12
+    assert controls.get_margin_start() == 12
 
 def test_lightbox_fullscreen_toggle(paintable):
     lightbox = TavernScreenshotLightbox(paintable)

@@ -2,10 +2,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import pytest
-from gi.repository import Gtk, Gdk, GLib
+from gi.repository import Adw, Gtk, Gdk, GLib
 from tavern.search_page import TavernSearchPage
 from tavern.backend import Package, BrewBackend
 from tavern.package_tile import TavernPackageTile
+
+
+def test_result_filters_button_has_visible_label():
+    page = TavernSearchPage()
+
+    content = page._result_filters.get_child()
+    assert isinstance(content, Adw.ButtonContent)
+    assert content.get_icon_name() == 'view-filter-symbolic'
+    assert content.get_label() == 'Filters'
+    assert page._result_filters.has_css_class('flat')
+    assert page._result_filters.get_tooltip_text() == 'Filter results'
+
 
 def test_search_page_workflows(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))

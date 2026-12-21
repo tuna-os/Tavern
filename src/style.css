@@ -196,7 +196,7 @@ button.medium-pill:active {
   color: white;
   border-radius: 999px;
   padding: 10px;
-  margin: 16px;
+  margin: 0;
   transition: all 200ms ease;
 }
 
