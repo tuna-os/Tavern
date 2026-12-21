@@ -58,8 +58,9 @@ scenario, run id, run try number, artifact, source, environment, state, frame
 hashes, failures and cleanup. It holds no environment dump, secrets or user data.
 
 Use a fresh output directory for each run. The verifier never accepts
-committed `docs/screenshots/` images as evidence, and CI never updates them. Not covered: a real host with Homebrew, other
-desktops, other architectures.
+committed `docs/screenshots/` images as evidence, and CI never updates them.
+Not run yet: the populated fixture scenario (the app has no fixture catalog),
+a real supported host with Homebrew, other desktops, and other architectures.
 
 ## App-state readback
 
@@ -69,9 +70,9 @@ Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 window ID, GTK application ID and WM_CLASS from the live display using the
 shared action's app-PID, descendant-PID, then class-fallback selection order.
 The recorded ID must remain stable and belong to Tavern while the action runs.
-If you leave the readback variable unset, the app writes nothing. The readback never writes
-`fixture_loaded`: the `populated-fixture` scenario has no fixture catalog in
-the app yet, so it cannot pass.
+If you leave the readback variable unset, the app writes nothing. The readback
+never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
+catalog in the app yet, so it cannot pass.
 
 ## Workflow
 
@@ -84,9 +85,8 @@ failure skips capture. It runs on manual dispatch and on PRs touching
 
 - `published-artifact`: installs the published app from FlatPark and captures
   it. Source binding is `unknown`. A lane with missing state is unverified,
-  never passed. If the currently published FlatPark build cannot write
-  `state.json`, verification is deferred and the receipt is still uploaded
-  for review; a present but invalid state still runs verification and fails.
+  never passed; missing `state.json` fails verification. Verification output
+  is retained in `verify.log`, including failures.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the
   `flatpak-builder` container and records its SHA-256.
 - `candidate-capture`: downloads that bundle, checks the digest, installs it
@@ -95,11 +95,11 @@ failure skips capture. It runs on manual dispatch and on PRs touching
   `candidate-build` lane receipt bound to `github.sha` and the digest.
 
 Each capture job writes to `$RUNNER_TEMP/evidence/<lane>/` (PNG, `state.json`,
-`capture-window.json`, `receipt.json`, `manifest.json`) with
-`tools/visual_evidence.py receipt`, runs `verify` when its published app has
-readback, and uploads that directory as `screenshots-<lane>` even on failure.
-`receipt` never invents state: a missing `state.json` leaves app assertions
-empty and prevents a passing verification.
+`capture-window.json`, `receipt.json`, `manifest.json`, `verify.log`) with
+`tools/visual_evidence.py receipt`, always runs `verify`, and uploads that
+directory as `screenshots-<lane>` even on failure. `receipt` never invents
+state: a missing `state.json` leaves app assertions empty and verification
+fails.
 
 Not run yet: `populated-fixture` (no fixture catalog in the app) and a real
 host with Homebrew.

@@ -329,6 +329,62 @@ def test_capture_window_command_records_selected_x11_owner(tmp_path, monkeypatch
     }
 
 
+def test_decimal_capture_window_id_normalizes_and_passes_verify(
+        tmp_path, monkeypatch):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    xdotool = bin_dir / 'xdotool'
+    xdotool.write_text('#!/bin/sh\nprintf "42\\n"\n')
+    xprop = bin_dir / 'xprop'
+    xprop.write_text(
+        '#!/bin/sh\nprintf \'_GTK_APPLICATION_ID(UTF8_STRING) = '
+        '"org.tunaos.tavern"\\nWM_CLASS(STRING) = "tavern", '
+        '"org.tunaos.tavern"\\n\'\n')
+    xdotool.chmod(0o755)
+    xprop.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
+    output = tmp_path / 'capture-window.json'
+    assert ve.main([
+        'capture-window', '--app-id', APP, '--out-file', str(output),
+        '--timeout', '5', '--', 'python3', '-c', 'import time; time.sleep(1)',
+    ]) == 0
+    captured = json.loads(output.read_text())
+    assert captured['window_id'] == '0x2a'
+
+    receipt, expect = make(tmp_path, 'candidate-build')
+    receipt['state']['capture_window'] = captured
+    assert ve.verify(receipt, tmp_path, expect=expect) == []
+
+
+def test_capture_window_command_fails_when_recorded_window_disappears(
+        tmp_path, monkeypatch, capsys):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    counter = tmp_path / 'xdotool-count'
+    xdotool = bin_dir / 'xdotool'
+    xdotool.write_text(
+        '#!/bin/sh\n'
+        f'count=0\n[ ! -f "{counter}" ] || count=$(cat "{counter}")\n'
+        'count=$((count + 1))\n'
+        f'echo "$count" > "{counter}"\n'
+        'if [ "$count" -eq 1 ]; then printf "0x42\\n"; exit 0; fi\n'
+        'exit 1\n')
+    xprop = bin_dir / 'xprop'
+    xprop.write_text(
+        '#!/bin/sh\nprintf \'_GTK_APPLICATION_ID(UTF8_STRING) = '
+        '"org.tunaos.tavern"\\nWM_CLASS(STRING) = "tavern", '
+        '"org.tunaos.tavern"\\n\'\n')
+    xdotool.chmod(0o755)
+    xprop.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
+    output = tmp_path / 'capture-window.json'
+    assert ve.main([
+        'capture-window', '--app-id', APP, '--out-file', str(output),
+        '--timeout', '5', '--', 'python3', '-c', 'import time; time.sleep(2)',
+    ]) == 1
+    assert 'window disappeared' in capsys.readouterr().err
+
+
 def test_capture_window_command_rejects_unrelated_pid_selected_window(
         tmp_path, monkeypatch, capsys):
     bin_dir = tmp_path / 'bin'

@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   published-artifact:
-    name: published-artifact (verification gated on readback)
+    name: published-artifact
     # Not a container: Flatpak needs bubblewrap, which wants privileges the
     # job container does not have.
     runs-on: ubuntu-latest
@@ -112,34 +112,19 @@ jobs:
             --remote flatpark \
             "${args[@]}"
 
-      - name: Check published readback availability
-        id: readback
+      - name: Verify receipt
         if: always()
         env:
           OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
         run: |
-          if [ -s "$OUT_DIR/state.json" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Verify receipt
-        if: always() && steps.readback.outputs.available == 'true'
-        env:
-          OUT_DIR: ${{ runner.temp }}/evidence/published-artifact
-        run: |
+          set -o pipefail
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --runtime org.gnome.Platform/x86_64/50 \
-            --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)"
-
-      - name: Report published verification deferral
-        if: always() && steps.readback.outputs.available != 'true'
-        run: |
-          echo "::warning::published FlatPark app has no state readback; receipt is uploaded but verification is deferred"
+            --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)" \
+            2>&1 | tee "$OUT_DIR/verify.log"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.
@@ -169,9 +154,9 @@ jobs:
           persist-credentials: false
 
       - name: Make the image's Flatpak installations updatable
-        uses: tuna-os/.github/.github/actions/flatpak-copy-up@main
+        uses: tuna-os/.github/.github/actions/flatpak-copy-up@6c76230bdd69e19634d9c74d5e3edbd8eacadd9f # main
 
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6.8
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           bundle: Tavern-Candidate.flatpak
           manifest-path: org.tunaos.tavern.json
@@ -290,13 +275,15 @@ jobs:
         env:
           OUT_DIR: ${{ runner.temp }}/evidence/candidate-build
         run: |
+          set -o pipefail
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane candidate-build --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --runtime org.gnome.Platform/x86_64/50 \
             --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)" \
-            --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256"
+            --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" \
+            2>&1 | tee "$OUT_DIR/verify.log"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.

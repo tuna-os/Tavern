@@ -321,6 +321,14 @@ def capture_window(args):
                     return 1
             if selected:
                 window_id, selection = selected
+                if re.fullmatch(r'0[xX][0-9a-fA-F]+', window_id):
+                    window_id = f'0x{int(window_id, 16):x}'
+                elif re.fullmatch(r'[0-9]+', window_id):
+                    window_id = f'0x{int(window_id, 10):x}'
+                else:
+                    print('capture-window: xdotool returned an invalid window '
+                          f'ID: {window_id!r}', file=sys.stderr)
+                    return 1
                 if recorded and recorded['window_id'] != window_id:
                     print('capture-window: selected X11 window changed during '
                           'capture', file=sys.stderr)
@@ -360,6 +368,10 @@ def capture_window(args):
                     json.dumps(recorded, sort_keys=True) + '\n',
                     encoding='utf-8')
                 temp_file.replace(out_file)
+            elif recorded is not None:
+                print('capture-window: selected X11 window disappeared during '
+                      'capture', file=sys.stderr)
+                return 1
             if recorded is None and time.monotonic() >= deadline:
                 print('capture-window: target window did not appear before '
                       'the deadline', file=sys.stderr)
