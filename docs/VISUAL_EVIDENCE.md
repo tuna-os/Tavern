@@ -13,10 +13,10 @@ Screenshots only count when they say which artifact and scenario they show.
 A good published screenshot never qualifies a candidate. Each lane reports
 its own result.
 
-The `published-artifact` lane is expected to fail with
-`app-state readback file missing` until the published package includes #501.
-Keep this failure visible: the published lane does not gate the candidate
-build or capture.
+Until the published package includes #501, its missing app-state readback is
+reported as `UNVERIFIED`, not as a pass. Other published-lane failures remain
+visible and fail the check. The published lane does not gate candidate build
+or capture.
 
 ## Scenarios
 
@@ -43,6 +43,11 @@ are required for `candidate-build`. The command also exits 1 if any of them
 is missing or empty. `--runtime-commit` is also required and must match the
 commit of the installed runtime.
 
+The published lane may pass `--allow-unverified-published` while older
+published builds lack app-state readback. The verifier then returns exit code
+2 and prints `UNVERIFIED`; it still rejects artifact, frame, capture-window,
+failure, or cleanup problems. Candidate verification never uses this option.
+
 The command exits 1 if any of these is true:
 
 - The lane, scenario or run is wrong.
@@ -55,7 +60,8 @@ The command exits 1 if any of these is true:
 - The output directory holds extra images.
 - The selected X11 window is missing or is not Tavern's window.
 - The screen shows a load or error state.
-- The app-state readback or expected message is missing.
+- The app-state readback or expected message is missing (unless the published
+  lane explicitly opts into the unverified outcome below).
 - Frames are missing.
 - The receipt records failures.
 - The cleanup result is missing.
@@ -100,9 +106,9 @@ failure skips capture. It runs on manual dispatch and on PRs touching
 `tools/visual_evidence.py` or the workflow.
 
 - `published-artifact`: installs the published app from FlatPark and captures
-  it. Source binding is `unknown`. A lane with missing state is unverified,
-  never passed; missing `state.json` fails verification. Verification output
-  is retained in `verify.log`, including failures. Its runtime ref and commit
+  it. Source binding is `unknown`. A lane with missing state is explicitly
+  reported as unverified, never passed. Verification output is retained in
+  `verify.log`, including failures. Its runtime ref and commit
   are checked against the runtime installed for that published app, rather
   than assuming the current candidate's runtime.
 - `candidate-build`: builds `org.tunaos.tavern.json` into a bundle in the

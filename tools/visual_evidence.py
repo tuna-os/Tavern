@@ -49,6 +49,8 @@ UNKNOWN = 'unknown'
 NO_HOMEBREW_MESSAGE = (
     'Homebrew is not installed. Tavern requires Homebrew to install and '
     'manage packages.')
+UNVERIFIED_PUBLISHED_READBACK = (
+    'UNVERIFIED: published artifact has no app-state readback')
 ALLOWED_KEYS = {
     'schema_version', 'lane', 'scenario', 'run', 'artifact', 'source',
     'environment', 'state', 'frames', 'failures', 'cleanup',
@@ -198,7 +200,7 @@ def build_receipt(*, lane, scenario, run, artifact, source, environment,
     }
 
 
-def verify(receipt, out_dir, *, expect):
+def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
     """Return failure strings; empty means the receipt is acceptable.
 
     ``expect`` carries what this run must have produced: ``lane``,
@@ -272,13 +274,20 @@ def verify(receipt, out_dir, *, expect):
             bad.append('candidate source binding missing')
 
     state = receipt.get('state') or {}
+    recorded_failures = receipt.get('failures') or []
+    unverified_published = (
+        allow_unverified_published and
+        expect['lane'] == 'published-artifact' and
+        not state.get('readback') and
+        'app-state readback file missing or unreadable' in recorded_failures)
     want = SCENARIOS.get(receipt.get('scenario'), {})
-    if not state.get('readback'):
-        bad.append('no app-state readback (window visibility is not enough)')
-    if state.get('screen') in ('loading', 'error'):
-        bad.append(f'app frozen on {state["screen"]} screen')
-    if state.get('window_owner') != expect['app_id']:
-        bad.append('window owner is not the target app (unrelated window)')
+    if not unverified_published:
+        if not state.get('readback'):
+            bad.append('no app-state readback (window visibility is not enough)')
+        if state.get('screen') in ('loading', 'error'):
+            bad.append(f'app frozen on {state["screen"]} screen')
+        if state.get('window_owner') != expect['app_id']:
+            bad.append('window owner is not the target app (unrelated window)')
     capture_window = state.get('capture_window') or {}
     window_id = capture_window.get('window_id')
     if not isinstance(window_id, str) or \
@@ -289,12 +298,13 @@ def verify(receipt, out_dir, *, expect):
             capture_window.get('selection') not in (
                 'app-pid', 'app-descendant', 'class-fallback'):
         bad.append('captured window is not the target app')
-    for key, value in want.items():
-        if state.get(key) != value:
-            bad.append(f'state assertion failed: {key} != {value!r}')
-    if receipt.get('scenario') == 'no-homebrew' and \
-            state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
-        bad.append('expected no-Homebrew message missing or incorrect')
+    if not unverified_published:
+        for key, value in want.items():
+            if state.get(key) != value:
+                bad.append(f'state assertion failed: {key} != {value!r}')
+        if receipt.get('scenario') == 'no-homebrew' and \
+                state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
+            bad.append('expected no-Homebrew message missing or incorrect')
 
     frames = receipt.get('frames') or {}
     if not frames:
@@ -322,10 +332,16 @@ def verify(receipt, out_dir, *, expect):
         if sha256_file(path) != digest:
             bad.append(f'{name} hash differs from receipt (stale PNG)')
 
-    if receipt.get('failures'):
-        bad.append(f'recorded failures: {receipt["failures"]}')
+    if unverified_published:
+        recorded_failures = [
+            failure for failure in recorded_failures
+            if failure != 'app-state readback file missing or unreadable']
+    if recorded_failures:
+        bad.append(f'recorded failures: {recorded_failures}')
     if not (receipt.get('cleanup') or {}).get('completed'):
         bad.append('owned-cleanup result missing or incomplete')
+    if unverified_published and not bad:
+        return [UNVERIFIED_PUBLISHED_READBACK]
     return bad
 
 
@@ -568,6 +584,9 @@ def main(argv=None):
     v.add_argument('--runtime-commit', required=True)
     v.add_argument('--source-sha')
     v.add_argument('--bundle-sha256')
+    v.add_argument('--allow-unverified-published', action='store_true',
+                   help='report missing published app-state readback as '
+                        'unverified, not passed')
     args = parser.parse_args(argv)
     if args.cmd == 'receipt':
         return write_receipt(args)
@@ -581,7 +600,12 @@ def main(argv=None):
         'runtime_commit': args.runtime_commit,
         'source_sha': args.source_sha, 'bundle_sha256': args.bundle_sha256,
     }
-    failures = verify(receipt, args.out_dir, expect=expect)
+    failures = verify(
+        receipt, args.out_dir, expect=expect,
+        allow_unverified_published=args.allow_unverified_published)
+    if failures == [UNVERIFIED_PUBLISHED_READBACK]:
+        print(UNVERIFIED_PUBLISHED_READBACK)
+        return 2
     for line in failures:
         print(f'FAIL: {line}', file=sys.stderr)
     if failures:

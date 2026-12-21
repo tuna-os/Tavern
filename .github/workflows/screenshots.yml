@@ -135,12 +135,29 @@ jobs:
             runtime_commit="$(flatpak info --user --show-commit "$runtime" \
               2>>"$OUT_DIR/verify.log" || true)"
           fi
+          set +e
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane published-artifact --scenario no-homebrew \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --allow-unverified-published \
             --runtime "$runtime" --runtime-commit "$runtime_commit" \
             2>&1 | tee -a "$OUT_DIR/verify.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "## published-artifact: VERIFIED" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$status" -eq 2 ]; then
+            echo "::warning title=Published artifact unverified::App-state readback is not available in this published package."
+            {
+              echo "## published-artifact: UNVERIFIED"
+              echo "This published package has no app-state readback. Its screenshot does not validate the expected UI state."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$status"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.

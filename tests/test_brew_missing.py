@@ -227,7 +227,7 @@ class TestWindowWritesVisualState:
         state = self._run(monkeypatch, tmp_path, False)
         assert state['brew_available'] is False
         assert state['brew_missing_banner_revealed'] is True
-        assert state['no_homebrew_message'] is True
+        assert state['no_homebrew_message'] == 'Homebrew is not installed'
         assert state['screen'] == 'installed'
         assert state['window_owner'] == 'org.tunaos.tavern'
 
@@ -235,7 +235,7 @@ class TestWindowWritesVisualState:
         state = self._run(monkeypatch, tmp_path, True)
         assert state['brew_available'] is True
         assert state['brew_missing_banner_revealed'] is False
-        assert state['no_homebrew_message'] is False
+        assert state['no_homebrew_message'] == ''
         assert state['window_owner'] == 'org.tunaos.tavern'
 
 

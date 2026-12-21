@@ -345,6 +345,54 @@ def test_cli_receipt_missing_state_file_fails_verify(tmp_path, lane):
     assert any('readback' in f for f in failures), failures
 
 
+def test_published_missing_state_is_unverified_not_passed(tmp_path):
+    receipt = cli_receipt(
+        tmp_path, 'published-artifact', write_state=False)
+    assert ve.verify(
+        receipt, tmp_path, expect=cli_expect('published-artifact'),
+        allow_unverified_published=True) == [
+            ve.UNVERIFIED_PUBLISHED_READBACK]
+
+
+def test_cli_reports_missing_published_state_as_unverified(tmp_path, capsys):
+    receipt = cli_receipt(
+        tmp_path, 'published-artifact', write_state=False)
+    path = tmp_path / 'receipt.json'
+    path.write_text(json.dumps(receipt))
+    result = ve.main([
+        'verify', '--receipt', str(path), '--out-dir', str(tmp_path),
+        '--lane', 'published-artifact', '--scenario', 'no-homebrew',
+        '--run-id', '7', '--run-attempt', '1',
+        '--runtime', 'org.gnome.Platform/x86_64/50',
+        '--runtime-commit', 'runtime-c0ffee',
+        '--allow-unverified-published',
+    ])
+
+    assert result == 2
+    assert 'UNVERIFIED' in capsys.readouterr().out
+
+
+def test_published_missing_state_does_not_hide_artifact_failures(tmp_path):
+    receipt = cli_receipt(
+        tmp_path, 'published-artifact', write_state=False)
+    receipt['artifact']['app_commit'] = ve.UNKNOWN
+    failures = ve.verify(
+        receipt, tmp_path, expect=cli_expect('published-artifact'),
+        allow_unverified_published=True)
+    assert any('app commit/digest' in failure for failure in failures)
+    assert ve.UNVERIFIED_PUBLISHED_READBACK not in failures
+
+
+def test_candidate_missing_state_cannot_be_unverified(tmp_path):
+    receipt = cli_receipt(tmp_path, 'candidate-build', write_state=False)
+    failures = ve.verify(
+        receipt, tmp_path, expect=cli_expect('candidate-build'),
+        allow_unverified_published=True)
+
+    assert any('readback' in failure for failure in failures)
+    assert ve.UNVERIFIED_PUBLISHED_READBACK not in failures
+
+
 def test_published_workflow_verifies_the_installed_runtime():
     workflow = (Path(__file__).resolve().parents[2] /
                 '.github/workflows/screenshots.yml').read_text()
@@ -354,6 +402,12 @@ def test_published_workflow_verifies_the_installed_runtime():
         in published_verify
     assert '--runtime "$runtime"' in published_verify
     assert '--runtime-commit "$runtime_commit"' in published_verify
+    assert '--allow-unverified-published' in published_verify
+    assert 'published-artifact: UNVERIFIED' in published_verify
+    candidate_verify = workflow.split(
+        'name: Verify receipt', 2)[2].split(
+            'name: Build receipt', 1)[0]
+    assert '--allow-unverified-published' not in candidate_verify
 
 
 def test_cli_receipt_failure_flags_fail_verify(tmp_path):
