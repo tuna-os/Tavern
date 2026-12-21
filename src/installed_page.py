@@ -7,13 +7,28 @@ import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
-from gi.repository import Adw, Gtk, GObject
+from gi.repository import Adw, Gtk, GObject, Pango
 from .catalog_policy import CatalogFilters, filter_packages, sort_packages
 from .package_tile import TavernPackageTile, clear_flow
 from .logging_util import get_logger
 
 _log = get_logger('installed_page')
 _ = gettext.gettext
+
+
+def _ellipsized_dropdown_factory():
+    factory = Gtk.SignalListItemFactory()
+
+    def setup(_factory, list_item):
+        list_item.set_child(Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END))
+
+    def bind(_factory, list_item):
+        label = list_item.get_child()
+        label.set_text(list_item.get_item().get_string())
+
+    factory.connect('setup', setup)
+    factory.connect('bind', bind)
+    return factory
 
 
 @Gtk.Template(resource_path='/org.tunaos.tavern/installed-page.ui')
@@ -47,12 +62,16 @@ class TavernInstalledPage(Adw.Bin):
 
         self._type_filter = Gtk.DropDown.new_from_strings([_('All types'), _('Formulae'), _('Casks')])
         self._type_filter.set_tooltip_text(_('Filter by package type'))
+        self._type_filter.set_factory(_ellipsized_dropdown_factory())
+        self._type_filter.set_hexpand(True)
         self._sort = Gtk.DropDown.new_from_strings(
             [_('Name'), _('Updates first'), _('Type'), _('Tap'), _('Security advisories')])
         self._sort.set_tooltip_text(_('Sort installed packages'))
+        self._sort.set_factory(_ellipsized_dropdown_factory())
+        self._sort.set_hexpand(True)
         self._filter_button = Gtk.MenuButton(tooltip_text=_('More filters'))
         self._filter_button.set_child(Adw.ButtonContent(
-            icon_name='view-filter-symbolic', label=_('Filters')))
+            icon_name='view-filter-symbolic', label=_('Filters'), can_shrink=True))
         self._filter_button.add_css_class('flat')
         self._filter_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [_('Filters')])
@@ -69,9 +88,11 @@ class TavernInstalledPage(Adw.Bin):
             filters_box.append(control)
         popover.set_child(filters_box)
         self._filter_button.set_popover(popover)
-        self.installed_toolbar.append(self._type_filter)
-        self.installed_toolbar.append(self._sort)
-        self.installed_toolbar.append(self._filter_button)
+        controls_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        controls_box.append(self._type_filter)
+        controls_box.append(self._sort)
+        controls_box.append(self._filter_button)
+        self.installed_toolbar.append(controls_box)
 
         self.update_all_button.connect('clicked', self._on_update_all_clicked)
         self.search_entry.connect('search-changed', self._on_catalog_controls_changed)
