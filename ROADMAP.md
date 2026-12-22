@@ -40,8 +40,8 @@ release-parity gate. The `Verify release parity` job checks each tag
 
 - choose one intentional promotion event and source commit as the canonical
   version;
-- produce matching GitHub Release, Flatpak OCI, Homebrew cask, AppImage, and
-  macOS artifacts from that promotion;
+- produce matching GitHub Release, Homebrew cask, AppImage, and macOS
+  artifacts from that promotion;
 - record artifact/version verification for every supported channel; and
 - reconcile or clearly mark tags that do not represent a published release.
 
