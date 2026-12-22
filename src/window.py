@@ -183,6 +183,10 @@ class TavernWindow(Adw.ApplicationWindow):
 
         self.connect('close-request', self._on_close)
 
+        # Record page changes for visual evidence (no-op unless enabled)
+        self.main_stack.connect(
+            'notify::visible-child', lambda *_args: self._write_visual_state())
+
         self.deeplink_router = DeepLinkRouter(
             self.backend,
             show_package=lambda package: self._on_package_activated(None, package),
@@ -614,16 +618,21 @@ class TavernWindow(Adw.ApplicationWindow):
         missing = should_offer_homebrew_install()
         if hasattr(self, 'brew_missing_banner') and self.brew_missing_banner is not None:
             self.brew_missing_banner.set_revealed(missing)
-            from .visual_state import write_visual_state
-            app = self.get_application()
-            write_visual_state(
-                app.get_application_id() if app else None,
-                not missing,
-                self.brew_missing_banner.get_revealed(),
-                self.brew_missing_banner.get_title(),
-                self._visible_screen_name(),
-            )
+            self._write_visual_state()
         return missing
+
+    def _write_visual_state(self):
+        """Record what the window shows, using the brew path already found."""
+        from .brew_env import is_brew_available
+        from .visual_state import write_visual_state
+        app = self.get_application()
+        write_visual_state(
+            app.get_application_id() if app else None,
+            is_brew_available(),
+            self.brew_missing_banner.get_revealed(),
+            self.brew_missing_banner.get_title(),
+            self._visible_screen_name(),
+        )
 
     def _on_install_homebrew_clicked(self, _banner):
         self.show_install_homebrew_dialog()

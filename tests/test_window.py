@@ -310,3 +310,43 @@ def test_toasts_show_names_and_command_output_as_text():
         f'Installed: AT&T {link}',
     ]
     assert all(toast.get_use_markup() is False for toast in shown)
+
+
+def test_page_change_rewrites_visual_state(monkeypatch, tmp_path):
+    import json
+
+    from tavern import brew_env
+
+    state_file = tmp_path / "state.json"
+    monkeypatch.setenv("TAVERN_VISUAL_STATE_FILE", str(state_file))
+    monkeypatch.setattr(brew_env, "BREW_BIN", "brew")
+
+    app = TavernApplication(
+        version="1.0.0",
+        application_id="org.tunaos.tavern.TestVisualStatePageChange",
+    )
+    app.register(None)
+
+    win = TavernWindow(application=app)
+    try:
+        win.content_stack.set_visible_child_name("main")
+        win._update_brew_missing_banner()
+        before = json.loads(state_file.read_text())
+        assert before["screen"] == "browse"
+
+        def no_probe():
+            raise AssertionError("a page change must not probe for brew")
+
+        monkeypatch.setattr(brew_env, "_find_brew", no_probe)
+        win.activate_action("win.search", None)
+
+        assert json.loads(state_file.read_text()) == {
+            **before, "screen": "search"}
+        assert "fixture_loaded" not in before
+
+        state_file.unlink()
+        monkeypatch.delenv("TAVERN_VISUAL_STATE_FILE")
+        win.main_stack.set_visible_child_name("taps")
+        assert not state_file.exists()
+    finally:
+        win.close()

@@ -26,6 +26,10 @@ or capture.
   it: `flatpak run --no-talk-name=org.freedesktop.Flatpak` stops the app from
   running host commands, and `--nofilesystem=/home/linuxbrew` removes the
   prefix from the sandbox.
+- `no-homebrew-search`: the same host state, but the capture first presses
+  Ctrl+F and the app must report that it moved from `browse` to `search`. The
+  banner and its message must still show. The receipt must hold a complete
+  [interaction record](#interaction-record). Only the candidate lane runs it.
 - `populated-fixture`: the app loads a fixed fixture catalog. This is fixture
   state, not a real supported host with Homebrew; it must also show the
   expected `browse` screen.
@@ -65,6 +69,9 @@ The command exits 1 if any of these is true:
 - The screen shows a load or error state.
 - The app-state readback or expected message is missing (unless the published
   lane explicitly opts into the unverified outcome below).
+- The scenario needs an interaction and its record is missing or incomplete,
+  has the wrong screen before or after, lacks app readback, or finished after
+  the frame was captured.
 - Frames are missing.
 - The receipt records failures, including any that `capture-window` reported.
 - The cleanup result is missing.
@@ -80,21 +87,22 @@ frame dimensions, and the `xdpyinfo` screen dimensions when available (or
 
 Use a fresh output directory for each run. The verifier never accepts
 committed `docs/screenshots/` images as evidence, and CI never updates them.
-Not run yet: any interaction with the app and its readback (the lanes only
-look at the first screen), the populated fixture scenario (the app has no
-fixture catalog), a real supported host with Homebrew, other desktops, and
-other architectures.
+Not run yet: the populated fixture scenario (the app has no fixture catalog), a
+real supported host with Homebrew, other desktops, and other architectures.
+The published lane looks only at the first screen: it does not run the
+interaction.
 
 ## App-state readback
 
 Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 (`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
-`no_homebrew_message`) to that path. The capture command also records the X11
+`no_homebrew_message`) to that path. It writes the file again on each page
+change. The capture command also records the X11
 window ID, GTK application ID and WM_CLASS from the live display using the
 shared action's app-PID, descendant-PID, then class-fallback selection order.
 The recorded ID must remain stable and belong to Tavern while the action runs.
 `no_homebrew_message` contains the revealed banner's actual title. The
-`no-homebrew` verifier requires the expected title, “Homebrew is not installed.
+`no-homebrew` and `no-homebrew-search` scenarios require the expected title, “Homebrew is not installed.
 Tavern requires Homebrew to install and manage packages.”; another non-empty
 title does not pass.
 If you leave the readback variable unset, the app writes nothing. The readback
@@ -122,6 +130,27 @@ the error to `failures`; a missing status file is also a failure. A normal
 capture ends when the action sends SIGTERM: `exit_status` is 143 and `error`
 is `null`.
 
+### Interaction record
+
+`capture-window --interaction search --state-file <state.json>` drives the app
+once. After it identifies the window, it waits until the app reports `browse`
+(at most `--timeout` seconds), focuses the window and presses Ctrl+F through
+XTEST. Then it waits up to 5 seconds for the app to report `search`, and tries
+at most 3 times. The window checks continue during all of this.
+
+It writes `interaction.json` next to `capture-window.json`:
+
+- `action`: `key ctrl+f`.
+- `attempts`, and `failed_attempts` with the error of each failed attempt.
+- `before` and `after`: the app-state readback on each side of the key press.
+- `completed_at`: when the app reported `search`, in epoch seconds.
+
+The file exists from the start with `completed_at` set to `null`, so a timeout
+or an early SIGTERM leaves an incomplete record. Both also put an error in
+`capture-window-status.json`. `receipt --interaction-file` copies the record to
+`state.interaction`. It records a failure if the file is missing or unreadable,
+or if `completed_at` is later than the modification time of the PNG.
+
 ## Workflow
 
 `.github/workflows/screenshots.yml` runs three jobs, all with
@@ -142,14 +171,22 @@ failure skips capture. It runs on manual dispatch and on PRs touching
 - `candidate-capture`: downloads that bundle, checks the digest, installs it
   with `flatpak install --bundle` (only Flathub is added, for the runtime, so
   there is no FlatPark remote to fall back to), captures it and verifies the
-  `candidate-build` lane receipt bound to `github.sha` and the digest.
+  `candidate-build` lane receipt bound to `github.sha` and the digest. It is a
+  matrix with one leg for `no-homebrew` and one for `no-homebrew-search`. Both
+  legs install the same bundle, and one failed leg does not stop the other.
+  The search leg waits 30 seconds before the frame, not 15, so that the
+  interaction finishes and the page paints first.
 
-Each capture job writes to `$RUNNER_TEMP/evidence/<lane>/` (PNG, `state.json`,
-`capture-window.json`, `capture-window-status.json`, `receipt.json`,
-`manifest.json`, `verify.log`) with `tools/visual_evidence.py receipt`, always runs `verify`, and uploads that
-directory as `screenshots-<lane>` even on failure. `receipt` never invents
+Each capture job writes to its own directory in `$RUNNER_TEMP/evidence/` (PNG,
+`state.json`, `capture-window.json`, `capture-window-status.json`,
+`receipt.json`, `manifest.json`, `verify.log`, and `interaction.json` on the
+search leg) with `tools/visual_evidence.py receipt`, always runs `verify`, and
+uploads that directory even on failure. The artifacts are
+`screenshots-published-artifact`, `screenshots-candidate-build-no-homebrew` and
+`screenshots-candidate-build-no-homebrew-search`. `receipt` never invents
 state: a missing `state.json` leaves app assertions empty and verification
 fails.
 
-Not run yet: interaction with readback, `populated-fixture` (no fixture catalog
-in the app) and a real host with Homebrew.
+Not run yet: `populated-fixture` (no fixture catalog in the app) and a real host
+with Homebrew. The published lane does not run the interaction, because the
+published package cannot report page changes yet.

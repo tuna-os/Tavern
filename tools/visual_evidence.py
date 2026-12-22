@@ -18,12 +18,14 @@ failures, and an empty list is the only passing outcome.
 ``capture-window`` mirrors the shared action's X11 selection order and keeps
 the app alive while checking that the selected window remains Tavern's. The
 action discards the wrapper's output and exit code, so the wrapper leaves both
-in ``capture-window-status.json`` for the receipt.
+in ``capture-window-status.json`` for the receipt. With ``--interaction`` it
+also drives the app once and records what it did in ``interaction.json``.
 """
 
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -42,10 +44,21 @@ SCENARIOS = {
         'screen': 'browse', 'brew_available': False,
         'brew_missing_banner_revealed': True,
     },
+    'no-homebrew-search': {
+        'screen': 'search', 'brew_available': False,
+        'brew_missing_banner_revealed': True,
+    },
     'populated-fixture': {
         'screen': 'browse', 'brew_available': True, 'fixture_loaded': True,
     },
 }
+# scenario -> (screen before, screen after) of the interaction it must record
+INTERACTION_SCREENS = {'no-homebrew-search': ('browse', 'search')}
+INTERACTION_ACTION = 'key ctrl+f'
+INTERACTION_FILE = 'interaction.json'
+INTERACTION_ATTEMPTS = 3
+INTERACTION_ATTEMPT_SECONDS = 5
+LATE_INTERACTION = 'interaction completed after the frame was captured'
 PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
 UNKNOWN = 'unknown'
 # GTK sets _GTK_APPLICATION_ID only when the app registered on a session bus.
@@ -179,6 +192,44 @@ def window_identity(application_id, wm_class, app_id):
     if application_id is not None:
         return 'gtk-application-id' if application_id == app_id else None
     return 'wm-class' if wm_class in (app_id, PROGRAM_NAME) else None
+
+
+def interaction_completed_at(record):
+    """When the interaction finished (epoch seconds), or None."""
+    value = record.get('completed_at')
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+            not math.isfinite(value):
+        return None
+    return value
+
+
+def interaction_is_late(record, out_dir):
+    """True if a frame was written before the interaction finished."""
+    completed_at = interaction_completed_at(record)
+    return completed_at is not None and any(
+        png.stat().st_mtime < completed_at
+        for png in Path(out_dir).glob('*.png'))
+
+
+def check_interaction(record, screens, out_dir):
+    """Return failures of a recorded interaction; empty means it is good."""
+    if not isinstance(record, dict):
+        return ['interaction evidence missing']
+    bad = []
+    if record.get('action') != INTERACTION_ACTION:
+        bad.append(f'interaction action is not {INTERACTION_ACTION!r}')
+    if interaction_completed_at(record) is None or not record.get('attempts'):
+        bad.append('interaction incomplete')
+    if interaction_is_late(record, out_dir):
+        bad.append(LATE_INTERACTION)
+    for when, screen in zip(('before', 'after'), screens):
+        snapshot = record.get(when)
+        if not isinstance(snapshot, dict) or not snapshot.get('readback'):
+            bad.append(f'interaction {when} snapshot has no app-state readback')
+        elif snapshot.get('screen') != screen:
+            bad.append(f'interaction {when} screen is '
+                       f'{snapshot.get("screen")!r}, not {screen!r}')
+    return bad
 
 
 def build_receipt(*, lane, scenario, run, artifact, source, environment,
@@ -321,9 +372,13 @@ def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
         for key, value in want.items():
             if state.get(key) != value:
                 bad.append(f'state assertion failed: {key} != {value!r}')
-        if receipt.get('scenario') == 'no-homebrew' and \
-                state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
+        if receipt.get('scenario') in ('no-homebrew', 'no-homebrew-search') \
+                and state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
             bad.append('expected no-Homebrew message missing or incorrect')
+    if receipt.get('scenario') in INTERACTION_SCREENS:
+        bad += check_interaction(
+            state.get('interaction'), INTERACTION_SCREENS[receipt['scenario']],
+            out_dir)
 
     frames = receipt.get('frames') or {}
     if not frames:
@@ -408,6 +463,14 @@ def write_receipt(args):
     failures += capture_failures
     if capture_window:
         state['capture_window'] = capture_window
+    if args.interaction_file:
+        interaction, interaction_failures = read_state(
+            args.interaction_file, 'interaction evidence')
+        failures += interaction_failures
+        if interaction:
+            state['interaction'] = interaction
+            if interaction_is_late(interaction, out_dir):
+                failures.append(LATE_INTERACTION)
 
     def info(value, option):
         return value or flatpak_info(args.app_id, option)
@@ -525,7 +588,83 @@ def inspect_window(window_id, selection, app_id):
     }
 
 
-def watch_window(app, args):
+class SearchInteraction:
+    """Press Ctrl+F on the browse page and read the search page back.
+
+    ``watch_window`` calls ``step`` on every pass, so the window checks go on
+    during the interaction. The record is saved incomplete from the start:
+    whatever stops the capture early leaves it that way.
+    """
+
+    def __init__(self, args):
+        self.state_file = args.state_file
+        self.path = Path(args.out_file).with_name(INTERACTION_FILE)
+        self.timeout = args.timeout
+        self.deadline = None
+        self.record = {
+            'action': INTERACTION_ACTION, 'attempts': 0,
+            'failed_attempts': [], 'before': None, 'after': None,
+            'completed_at': None,
+        }
+        self.save()
+
+    @property
+    def completed(self):
+        return self.record['completed_at'] is not None
+
+    def save(self):
+        write_json(self.path, self.record)
+
+    def step(self, window_id):
+        if self.completed:
+            return
+        state, _failures = read_state(self.state_file)
+        screen = state.get('screen')
+        now = time.monotonic()
+        if self.record['before'] is None:
+            if self.deadline is None:
+                self.deadline = now + self.timeout
+            if screen == 'browse':
+                self.record['before'] = state
+                self.press(window_id)
+            elif now >= self.deadline:
+                raise CaptureError('interaction timed out waiting for the '
+                                   f'browse screen (last screen {screen!r})')
+        elif screen == 'search':
+            self.record['after'] = state
+            self.record['completed_at'] = time.time()
+            self.save()
+        elif now >= self.deadline:
+            self.fail_attempt(f'screen is still {screen!r}')
+            self.press(window_id)
+
+    def press(self, window_id):
+        """Send the key with XTEST; GTK ignores ``xdotool key --window``."""
+        self.record['attempts'] += 1
+        self.save()
+        try:
+            # No window manager runs here, so focus instead of activating.
+            for command in (['windowfocus', '--sync', window_id],
+                            ['key', '--clearmodifiers', 'ctrl+f']):
+                subprocess.run(['xdotool', *command], capture_output=True,
+                               text=True, check=True, timeout=5)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.fail_attempt(f'xdotool failed: {exc}')
+            self.press(window_id)
+            return
+        self.deadline = time.monotonic() + INTERACTION_ATTEMPT_SECONDS
+
+    def fail_attempt(self, error):
+        attempt = self.record['attempts']
+        self.record['failed_attempts'].append(
+            {'attempt': attempt, 'error': error})
+        self.save()
+        if attempt >= INTERACTION_ATTEMPTS:
+            raise CaptureError('interaction did not reach the search screen '
+                               f'after {attempt} attempts: {error}')
+
+
+def watch_window(app, args, interaction=None):
     """Record the app's window and check it until the action stops us."""
     deadline = time.monotonic() + args.timeout
     recorded = None
@@ -536,6 +675,8 @@ def watch_window(app, args):
                 raise CaptureError('selected X11 window changed during capture')
             recorded = inspect_window(*selected, args.app_id)
             write_json(Path(args.out_file), recorded)
+            if interaction:
+                interaction.step(recorded['window_id'])
         elif recorded:
             raise CaptureError('selected X11 window disappeared during capture')
         elif time.monotonic() >= deadline:
@@ -555,6 +696,7 @@ def capture_window(args):
     """
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
     app = None
+    interaction = None
 
     def stop(signum, _frame):
         raise SystemExit(128 + signum)
@@ -568,17 +710,22 @@ def capture_window(args):
     try:
         if not command:
             raise CaptureError('no app command supplied', 2)
+        if args.interaction:
+            interaction = SearchInteraction(args)
         try:
             app = subprocess.Popen(command)
         except OSError as exc:
             raise CaptureError(f'could not start app: {exc}') from exc
-        watch_window(app, args)
+        watch_window(app, args, interaction)
     except CaptureError as exc:
         print(f'capture-window: {exc}', file=sys.stderr)
         report(exc.status, str(exc))
         return exc.status
     except SystemExit as exc:
-        report(exc.code)
+        unfinished = args.interaction and not (
+            interaction and interaction.completed)
+        report(exc.code, 'stopped before the interaction completed'
+               if unfinished else None)
         raise
     finally:
         if app and app.poll() is None:
@@ -599,6 +746,8 @@ def main(argv=None):
     r.add_argument('--out-dir', required=True)
     r.add_argument('--state-file', required=True)
     r.add_argument('--capture-window-file', required=True)
+    r.add_argument('--interaction-file',
+                   help='interaction.json that capture-window wrote')
     r.add_argument('--app-id', default='org.tunaos.tavern')
     r.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''))
     r.add_argument('--run-attempt',
@@ -622,6 +771,10 @@ def main(argv=None):
     c.add_argument('--app-id', default='org.tunaos.tavern')
     c.add_argument('--out-file', required=True)
     c.add_argument('--timeout', type=float, default=60)
+    c.add_argument('--interaction', choices=('search',),
+                   help='open the search page with Ctrl+F and record it; '
+                        'needs --state-file')
+    c.add_argument('--state-file', help='app-state readback file to poll')
     c.add_argument('command', nargs=argparse.REMAINDER)
     v = sub.add_parser('verify', help='verify a receipt against expectations')
     v.add_argument('--receipt', required=True)
@@ -642,6 +795,8 @@ def main(argv=None):
     if args.cmd == 'receipt':
         return write_receipt(args)
     if args.cmd == 'capture-window':
+        if args.interaction and not args.state_file:
+            c.error('--interaction needs --state-file')
         return capture_window(args)
     receipt = json.loads(Path(args.receipt).read_text())
     expect = {

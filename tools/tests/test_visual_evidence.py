@@ -21,6 +21,7 @@ ve = load_module('tools/visual_evidence.py', 'visual_evidence')
 APP = 'org.tunaos.tavern'
 SHA = 'a' * 40
 BUNDLE = 'b' * 64
+SEARCH = 'no-homebrew-search'
 
 
 def png_bytes(width, height):
@@ -36,6 +37,18 @@ def png_bytes(width, height):
         chunk(b'IEND', b''))
 
 
+def app_state(screen):
+    return {'readback': True, 'window_owner': APP, 'screen': screen,
+            'brew_available': False, 'brew_missing_banner_revealed': True,
+            'no_homebrew_message': ve.NO_HOMEBREW_MESSAGE}
+
+
+def interaction_record(**over):
+    return {'action': 'key ctrl+f', 'attempts': 1, 'failed_attempts': [],
+            'before': app_state('browse'), 'after': app_state('search'),
+            'completed_at': time.time() - 5, **over}
+
+
 def make(tmp_path, lane, scenario='no-homebrew', **over):
     png = tmp_path / 'main-window.png'
     png.write_bytes(png_bytes(3, 2))
@@ -49,8 +62,10 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         },
         **ve.SCENARIOS[scenario],
     }
-    if scenario == 'no-homebrew':
+    if scenario.startswith('no-homebrew'):
         state['no_homebrew_message'] = ve.NO_HOMEBREW_MESSAGE
+    if scenario == SEARCH:
+        state['interaction'] = interaction_record()
     receipt = ve.build_receipt(
         lane=lane, scenario=scenario,
         run={'id': '7', 'attempt': '1'},
@@ -708,3 +723,253 @@ def test_both_lanes_block_the_runner_homebrew():
         options = launch.split('name: main-window', 1)[0]
         assert '--no-talk-name=org.freedesktop.Flatpak' in options
         assert '--nofilesystem=/home/linuxbrew' in options
+
+
+# --- the search interaction -----------------------------------------------
+
+def test_search_scenario_rejects_a_wrong_message(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state'].update(no_homebrew_message='Other banner'),
+           'no-Homebrew message', SEARCH)
+
+
+def test_search_scenario_requires_an_interaction(tmp_path):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state'].pop('interaction'),
+           'interaction evidence missing', SEARCH)
+
+
+@pytest.mark.parametrize('change,needle', [
+    ({'before': app_state('taps')}, "before screen is 'taps'"),
+    ({'after': app_state('browse')}, "after screen is 'browse'"),
+    ({'before': {'screen': 'browse'}}, 'before snapshot has no app-state'),
+    ({'after': {'screen': 'search'}}, 'after snapshot has no app-state'),
+    ({'after': None}, 'after snapshot has no app-state'),
+    ({'completed_at': None}, 'interaction incomplete'),
+    ({'completed_at': True}, 'interaction incomplete'),
+    ({'completed_at': float('nan')}, 'interaction incomplete'),
+    ({'attempts': 0}, 'interaction incomplete'),
+    ({'action': None}, 'interaction action'),
+    ({'completed_at': time.time() + 3600}, 'after the frame was captured'),
+])
+def test_search_scenario_rejects_a_bad_interaction(tmp_path, change, needle):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state']['interaction'].update(change),
+           needle, SEARCH)
+
+
+def fake_app_x11(tmp_path, monkeypatch, on_key):
+    """Fake X11 tools; ``on_key`` is the shell code a key press runs."""
+    fake_x11(tmp_path, monkeypatch, XPROP_WITH_BUS)
+    state = tmp_path / 'state.json'
+    state.write_text(json.dumps(app_state('browse')))
+    (tmp_path / 'search.json').write_text(json.dumps(app_state('search')))
+    show_search = f'cp "{tmp_path}/search.json" "{state}"'
+    (tmp_path / 'bin' / 'xdotool').write_text(
+        f'#!/bin/sh\necho "$@" >> "{tmp_path}/xdotool.log"\n'
+        'case "$1" in\n'
+        'search) echo 2097157;;\n'
+        f'key) {on_key.format(search=show_search, tmp=tmp_path)};;\n'
+        'esac\n')
+    return state
+
+
+def capture_search(tmp_path, state, timeout='5'):
+    """Run a capture whose app exits by itself after two seconds."""
+    return ve.main([
+        'capture-window', '--out-file', str(tmp_path / 'capture-window.json'),
+        '--timeout', timeout, '--interaction', 'search',
+        '--state-file', str(state), '--',
+        sys.executable, '-c', 'import time; time.sleep(2)'])
+
+
+def read_evidence(tmp_path):
+    return tuple(json.loads((tmp_path / name).read_text()) for name in (
+        'interaction.json', 'capture-window-status.json'))
+
+
+def search_receipt(tmp_path):
+    """Build a receipt for whatever a capture left in ``tmp_path``."""
+    png = tmp_path / 'main-window.png'
+    if not png.exists():
+        png.write_bytes(png_bytes(3, 2))
+    assert ve.main([
+        'receipt', '--lane', 'candidate-build', '--scenario', SEARCH,
+        '--out-dir', str(tmp_path),
+        '--state-file', str(tmp_path / 'state.json'),
+        '--capture-window-file', str(tmp_path / 'capture-window.json'),
+        '--interaction-file', str(tmp_path / 'interaction.json'),
+        '--run-id', '7', '--run-attempt', '1',
+        '--ref', 'app/org.tunaos.tavern/x86_64/stable',
+        '--commit', 'c0ffee', '--runtime', 'org.gnome.Platform/x86_64/50',
+        '--runtime-commit', 'runtime-c0ffee', '--source-sha', SHA,
+        '--bundle-sha256', BUNDLE, '--cleanup']) == 0
+    receipt = json.loads((tmp_path / 'receipt.json').read_text())
+    failures = ve.verify(receipt, tmp_path, expect={
+        **cli_expect('candidate-build'), 'scenario': SEARCH})
+    return receipt, failures
+
+
+def stop_after(tmp_path, state, ready):
+    """Run a capture and send the action's SIGTERM once ``ready()``."""
+    wrapper = subprocess.Popen([
+        sys.executable, ve.__file__, 'capture-window',
+        '--out-file', str(tmp_path / 'capture-window.json'),
+        '--interaction', 'search', '--state-file', str(state), '--',
+        sys.executable, '-c', 'import time; time.sleep(30)'])
+    try:
+        deadline = time.monotonic() + 20
+        while not ready() and wrapper.poll() is None:
+            assert time.monotonic() < deadline, 'capture never got ready'
+            time.sleep(0.05)
+        wrapper.terminate()
+        return wrapper.wait(timeout=20)
+    finally:
+        wrapper.kill()
+        wrapper.wait()
+
+
+def test_search_interaction_is_driven_recorded_and_verified(
+        tmp_path, monkeypatch):
+    state = fake_app_x11(tmp_path, monkeypatch, '{search}')
+
+    def completed():
+        path = tmp_path / 'interaction.json'
+        return path.exists() and \
+            json.loads(path.read_text())['completed_at'] is not None
+
+    code = stop_after(tmp_path, state, completed)
+
+    record, status = read_evidence(tmp_path)
+    assert status == {'exit_status': code, 'error': None}
+    assert code == 128 + signal.SIGTERM
+    assert record.pop('completed_at') <= time.time()
+    assert record == {
+        'action': 'key ctrl+f', 'attempts': 1, 'failed_attempts': [],
+        'before': app_state('browse'), 'after': app_state('search')}
+    sent = [line for line in (tmp_path / 'xdotool.log').read_text().split('\n')
+            if line and not line.startswith('search')]
+    assert sent == ['windowfocus --sync 0x200005',
+                    'key --clearmodifiers ctrl+f']
+    receipt, failures = search_receipt(tmp_path)
+    assert receipt['state']['interaction']['after']['screen'] == 'search'
+    assert failures == []
+
+
+def test_search_interaction_retries_and_keeps_failed_attempts(
+        tmp_path, monkeypatch):
+    # The first key press fails, the second works.
+    state = fake_app_x11(
+        tmp_path, monkeypatch,
+        'if [ -e "{tmp}/tried" ]; then {search}; '
+        'else touch "{tmp}/tried"; exit 1; fi')
+    capture_search(tmp_path, state)
+
+    record, _status = read_evidence(tmp_path)
+    assert record['attempts'] == 2
+    assert [a['attempt'] for a in record['failed_attempts']] == [1]
+    assert 'xdotool' in record['failed_attempts'][0]['error']
+    assert record['completed_at'] is not None
+
+
+def test_search_interaction_stuck_on_browse(tmp_path, monkeypatch):
+    monkeypatch.setattr(ve, 'INTERACTION_ATTEMPT_SECONDS', 0.2)
+    state = fake_app_x11(tmp_path, monkeypatch, ':')
+
+    assert capture_search(tmp_path, state) == 1
+
+    record, status = read_evidence(tmp_path)
+    assert record['attempts'] == 3
+    assert len(record['failed_attempts']) == 3
+    assert record['after'] is None and record['completed_at'] is None
+    assert 'after 3 attempts' in status['error']
+    _receipt, failures = search_receipt(tmp_path)
+    assert any('interaction incomplete' in f for f in failures), failures
+    assert any('after 3 attempts' in f for f in failures), failures
+
+
+def test_search_interaction_times_out_waiting_for_browse(
+        tmp_path, monkeypatch):
+    state = fake_app_x11(tmp_path, monkeypatch, '{search}')
+    state.write_text(json.dumps(app_state('loading')))
+
+    assert capture_search(tmp_path, state, timeout='0.5') == 1
+
+    record, status = read_evidence(tmp_path)
+    assert record['attempts'] == 0 and record['completed_at'] is None
+    assert "timed out" in status['error'] and "'loading'" in status['error']
+    assert '\nkey' not in (tmp_path / 'xdotool.log').read_text()
+
+
+def test_sigterm_before_the_interaction_completes(tmp_path, monkeypatch):
+    state = fake_app_x11(tmp_path, monkeypatch, 'touch "{tmp}/pressed"')
+
+    stop_after(tmp_path, state, (tmp_path / 'pressed').exists)
+
+    record, status = read_evidence(tmp_path)
+    assert record['attempts'] == 1 and record['completed_at'] is None
+    assert status == {
+        'exit_status': 128 + signal.SIGTERM,
+        'error': 'stopped before the interaction completed'}
+    _receipt, failures = search_receipt(tmp_path)
+    assert any('interaction incomplete' in f for f in failures), failures
+
+
+def test_window_is_still_checked_after_the_key_press(tmp_path, monkeypatch):
+    state = fake_app_x11(
+        tmp_path, monkeypatch,
+        'echo \'WM_CLASS(STRING) = "zenity", "zenity"\' > "{tmp}/xprop.txt"')
+
+    assert capture_search(tmp_path, state) == 1
+
+    record, status = read_evidence(tmp_path)
+    assert 'wrong application identity' in status['error']
+    assert record['completed_at'] is None
+
+
+@pytest.mark.parametrize('content', [None, '{', '[]'])
+def test_receipt_records_an_unreadable_interaction_file(tmp_path, content):
+    cli_receipt(tmp_path, 'candidate-build')
+    if content is not None:
+        (tmp_path / 'interaction.json').write_text(content)
+
+    receipt, failures = search_receipt(tmp_path)
+
+    assert 'interaction' not in receipt['state']
+    assert any('interaction evidence' in f for f in receipt['failures'])
+    assert 'interaction evidence missing' in failures
+
+
+def test_receipt_records_an_interaction_after_the_frame(tmp_path):
+    cli_receipt(tmp_path, 'candidate-build')
+    (tmp_path / 'state.json').write_text(json.dumps(app_state('search')))
+    (tmp_path / 'interaction.json').write_text(
+        json.dumps(interaction_record()))
+    old = time.time() - 60
+    os.utime(tmp_path / 'main-window.png', (old, old))
+
+    receipt, failures = search_receipt(tmp_path)
+
+    late = 'interaction completed after the frame was captured'
+    assert receipt['failures'] == [late]
+    assert late in failures
+
+
+def test_interaction_needs_a_state_file(tmp_path):
+    with pytest.raises(SystemExit) as error:
+        ve.main(['capture-window', '--out-file', str(tmp_path / 'w.json'),
+                 '--interaction', 'search', '--', 'true'])
+    assert error.value.code == 2
+
+
+def test_only_the_candidate_search_leg_runs_the_interaction():
+    workflow = (Path(__file__).resolve().parents[2] /
+                '.github/workflows/screenshots.yml').read_text()
+    published, candidate = workflow.split('  candidate-capture:\n')
+    assert '--interaction' not in published
+    assert 'scenario: [no-homebrew, no-homebrew-search]' in candidate
+    assert 'fail-fast: false' in candidate
+    assert "matrix.scenario == 'no-homebrew-search' && " in candidate
+    assert 'screenshots-candidate-build-${{ matrix.scenario }}' in candidate
+    for script in candidate.split('run: |')[1:]:
+        assert '${{ matrix' not in script.split('\n\n', 1)[0]

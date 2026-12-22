@@ -1,0 +1,1 @@
+Added a search interaction with app-state readback to the candidate visual evidence lane: it presses Ctrl+F, checks that the app moved from the browse page to the search page, and records both states in the receipt (docs/VISUAL_EVIDENCE.md).
