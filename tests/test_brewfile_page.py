@@ -280,3 +280,11 @@ def test_flatpak_line_that_is_not_an_app_id_opens_nothing(tmp_path, monkeypatch,
     page._on_tile_clicked(SimpleNamespace(get_package=lambda: pkg))
 
     assert opened == []
+
+
+def test_brewfile_tile_flows_use_one_to_three_columns():
+    page = TavernBrewfilePage()
+
+    for flow in (page.formulae_flow, page.casks_flow, page.flatpaks_flow):
+        assert flow.get_min_children_per_line() == 1
+        assert flow.get_max_children_per_line() == 3

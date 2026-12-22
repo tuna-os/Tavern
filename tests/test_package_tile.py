@@ -93,20 +93,25 @@ def test_package_tile_icon_pixbuf():
     pkg = Package({'name': 'ripgrep'}, 'formula')
     tile = TavernPackageTile(pkg)
 
+    assert tile.package_icon.get_icon_name() == 'package-x-generic-symbolic'
+    assert tile.package_icon.has_css_class('dim-label')
     assert not tile.package_icon.has_css_class('icon-dropshadow')
 
-    # A missing image restores the symbolic fallback without its shadow.
+    # A missing image restores the dimmed symbolic fallback without its shadow.
     tile.set_icon_pixbuf(None)
-    assert tile.package_icon.get_icon_name() == 'application-x-executable-symbolic'
+    assert tile.package_icon.get_icon_name() == 'package-x-generic-symbolic'
+    assert tile.package_icon.has_css_class('dim-label')
     assert not tile.package_icon.has_css_class('icon-dropshadow')
     
     # Call with a valid pixbuf
     pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 32, 32)
     tile.set_icon_pixbuf(pixbuf)
     assert tile.package_icon.has_css_class('icon-dropshadow')
+    assert not tile.package_icon.has_css_class('dim-label')
 
     tile.set_icon_pixbuf(None)
-    assert tile.package_icon.get_icon_name() == 'application-x-executable-symbolic'
+    assert tile.package_icon.get_icon_name() == 'package-x-generic-symbolic'
+    assert tile.package_icon.has_css_class('dim-label')
     assert not tile.package_icon.has_css_class('icon-dropshadow')
 
 
