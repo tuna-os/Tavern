@@ -15,9 +15,16 @@ import os
 ENV_VAR = 'TAVERN_VISUAL_STATE_FILE'
 
 
+def enabled():
+    return bool(os.environ.get(ENV_VAR))
+
+
 def write_visual_state(app_id, brew_available, banner_revealed,
-                       banner_title, screen):
-    """Write the readback atomically. Returns the path, or None if disabled."""
+                       banner_title, screen, fixture=None):
+    """Write the readback atomically. Returns the path, or None if disabled.
+
+    ``fixture`` is ``visual_fixture.readback()``, in fixture mode only.
+    """
     path = os.environ.get(ENV_VAR)
     if not path:
         return None
@@ -30,6 +37,8 @@ def write_visual_state(app_id, brew_available, banner_revealed,
     }
     if screen:
         state['screen'] = screen
+    if fixture:
+        state.update(fixture)
     tmp = f'{path}.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8') as fh:

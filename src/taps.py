@@ -14,6 +14,7 @@ from .cache_policy import POPULAR_TAPS_TTL
 from .logging_util import get_logger
 from .package import Package
 from .tap_metadata import parse_cask_file, parse_formula_file
+from .visual_fixture import fixture_dir
 from .brew_commands import tap_args, tap_info_args, trust_args
 from .brew_env import build_command as _brew_cmd
 
@@ -93,6 +94,10 @@ class TapsMixin:
         instead of running `brew tap-info` which takes 10+ seconds.
         Then load formulae and casks from the local tap directories.
         """
+        if fixture_dir():
+            _log.debug('Visual fixture mode: not scanning the host taps')
+            return
+
         brew_repo_candidates = [
             '/home/linuxbrew/.linuxbrew/Homebrew',
             '/var/home/linuxbrew/.linuxbrew/Homebrew',

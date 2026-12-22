@@ -145,6 +145,11 @@ class StateMixin:
             return frozenset(self._installed_casks)
         return frozenset()
 
+    def outdated_names(self):
+        """Return a read-only snapshot of the outdated formula and cask names."""
+        with self._outdated_lock:
+            return frozenset((*self._outdated_formulae, *self._outdated_casks))
+
     def get_installed_packages(self):
         """Return list of installed Package objects."""
         installed = []

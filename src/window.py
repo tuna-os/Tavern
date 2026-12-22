@@ -206,6 +206,12 @@ class TavernWindow(Adw.ApplicationWindow):
         self.backend.connect('casks-loaded', self._on_casks_loaded)
         self.backend.connect('installed-loaded', self._on_installed_loaded)
         self.backend.connect('notify::loading', self._on_backend_loading_changed)
+        # After the handlers above and the pages' own, so that the last state
+        # written for visual evidence is the settled one.
+        for signal in ('formulae-loaded', 'casks-loaded',
+                       'installed-loaded', 'outdated-changed'):
+            self.backend.connect(
+                signal, lambda *_args: self._write_visual_state())
         self.backend_lifecycle = BackendLifecycle(
             self.backend, self.task_manager, self._settings)
         self.backend_lifecycle.start()
@@ -624,14 +630,23 @@ class TavernWindow(Adw.ApplicationWindow):
     def _write_visual_state(self):
         """Record what the window shows, using the brew path already found."""
         from .brew_env import is_brew_available
-        from .visual_state import write_visual_state
+        from .visual_fixture import fixture_dir, readback
+        from .visual_state import enabled, write_visual_state
+        if not enabled():
+            return
         app = self.get_application()
+        fixture = None
+        if fixture_dir():
+            fixture = readback(
+                self.backend,
+                self.browse_page.browse_stack.get_visible_child_name())
         write_visual_state(
             app.get_application_id() if app else None,
             is_brew_available(),
             self.brew_missing_banner.get_revealed(),
             self.brew_missing_banner.get_title(),
             self._visible_screen_name(),
+            fixture,
         )
 
     def _on_install_homebrew_clicked(self, _banner):

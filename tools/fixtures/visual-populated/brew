@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Stub `brew` for the populated-fixture visual evidence scenario (#315).
+# It answers Tavern's read-only startup commands with fixed output and refuses
+# everything else. It never calls a real Homebrew. See docs/VISUAL_EVIDENCE.md.
+case "$*" in
+  'list --formula -1')
+    printf '%s\n' bat jq oniguruma ripgrep ;;
+  'list --cask -1')
+    printf '%s\n' firefox ;;
+  'list --pinned')
+    ;; # nothing is pinned
+  'outdated --json=v2')
+    printf '%s\n' '{"formulae":[{"name":"ripgrep","installed_versions":["14.0.0"],"current_version":"14.1.1","pinned":false,"pinned_version":null}],"casks":[]}' ;;
+  'trust --json=v1')
+    printf '%s\n' '{"taps":[]}' ;;
+  'doctor')
+    printf '%s\n' 'Your system is ready to brew.' ;;
+  'doctor --json')
+    # What Homebrew before 7 says; Tavern then runs plain `brew doctor`.
+    printf '%s\n' 'Error: invalid option: --json' >&2
+    exit 1 ;;
+  *)
+    printf 'Error: the visual fixture brew does not run: brew %s\n' "$*" >&2
+    exit 1 ;;
+esac

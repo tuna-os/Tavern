@@ -1,0 +1,1 @@
+Added a `populated-fixture` scenario to the candidate visual evidence lane: with `TAVERN_VISUAL_FIXTURE_DIR` set, the app loads a fixed catalog and a stub `brew` without network, and the verifier checks the packages it reports. This is fixture state, not a real host with Homebrew (docs/VISUAL_EVIDENCE.md).
