@@ -234,3 +234,99 @@ class TestParseVulns:
                    'vulnerabilities': [{'id': 'CVE-1'}]}
         with pytest.raises(ValueError, match='Invalid fixed-version list'):
             bc.parse_vulns(_result(_report(findings=[finding])))
+
+
+class TestTapAndTrustArgs:
+    @pytest.mark.parametrize('operation', ['tap', 'untap'])
+    def test_tap_args_shape(self, operation):
+        assert bc.tap_args(operation, 'tuna-os/tap') == [operation, 'tuna-os/tap']
+
+    @pytest.mark.parametrize('operation', ['trust', 'untrust'])
+    def test_trust_args_pass_the_tap_flag_before_the_name(self, operation):
+        assert bc.trust_args(operation, 'tuna-os/tap') == [
+            operation, '--tap', 'tuna-os/tap']
+
+    def test_tap_info_args_request_v1_json(self):
+        assert bc.tap_info_args('tuna-os/tap') == [
+            'tap-info', '--json=v1', 'tuna-os/tap']
+
+    @pytest.mark.parametrize('builder', [
+        lambda name: bc.tap_args('tap', name),
+        lambda name: bc.trust_args('trust', name),
+        bc.tap_info_args,
+    ])
+    @pytest.mark.parametrize('name', ['--force', 'a b', 'a;b', '', None])
+    def test_invalid_tap_name_never_reaches_argv(self, builder, name):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            builder(name)
+
+
+class TestPinAndInfoArgs:
+    @pytest.mark.parametrize('operation', ['pin', 'unpin'])
+    def test_pin_args_shape(self, operation):
+        assert bc.pin_args(operation, 'ripgrep') == [operation, 'ripgrep']
+
+    @pytest.mark.parametrize('operation', ['install', 'PIN', '--force', '', None])
+    def test_pin_rejects_any_other_operation(self, operation):
+        with pytest.raises(ValueError, match='Invalid pin operation'):
+            bc.pin_args(operation, 'ripgrep')
+
+    def test_pin_validates_the_name_after_the_operation(self):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            bc.pin_args('pin', '--all')
+
+    def test_info_args_formula(self):
+        assert bc.info_args('formula', 'ripgrep') == [
+            'info', '--json=v2', '--formula', 'ripgrep']
+
+    def test_info_args_cask(self):
+        assert bc.info_args('cask', 'firefox') == [
+            'info', '--json=v2', '--cask', 'firefox']
+
+    def test_info_args_treat_an_unknown_type_as_cask(self):
+        # Only the literal 'formula' selects --formula; anything else is a cask.
+        assert bc.info_args('other', 'x')[2] == '--cask'
+
+    def test_info_args_reject_option_like_name(self):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            bc.info_args('formula', '--json=v1')
+
+
+class TestOperationArgs:
+    def test_single_formula(self):
+        assert bc.operation_args('upgrade', ['ripgrep']) == ['upgrade', 'ripgrep']
+
+    def test_single_cask_adds_flag(self):
+        assert bc.operation_args('install', ['firefox'], cask=True) == [
+            'install', '--cask', 'firefox']
+
+    def test_qualified_name_replaces_the_single_name(self):
+        assert bc.operation_args(
+            'install', ['ripgrep'], qualified='tuna-os/tap/rg') == [
+            'install', 'tuna-os/tap/rg']
+
+    def test_qualified_name_drops_the_cask_flag(self):
+        assert bc.operation_args(
+            'install', ['rg'], cask=True, qualified='tuna-os/tap/rg') == [
+            'install', 'tuna-os/tap/rg']
+
+    def test_several_names_are_passed_through_in_order_without_flags(self):
+        assert bc.operation_args('upgrade', ['b', 'a', 'c'], cask=True) == [
+            'upgrade', 'b', 'a', 'c']
+
+    def test_several_names_ignore_qualified(self):
+        assert bc.operation_args('upgrade', ['a', 'b'], qualified='x/y/z') == [
+            'upgrade', 'a', 'b']
+
+    @pytest.mark.parametrize('kwargs', [{}, {'cask': True}])
+    def test_invalid_single_name_rejected(self, kwargs):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            bc.operation_args('install', ['--force'], **kwargs)
+
+    def test_invalid_qualified_name_rejected(self):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            bc.operation_args('install', ['ok'], qualified='a b')
+
+    def test_one_bad_name_in_a_batch_rejects_the_whole_batch(self):
+        with pytest.raises(ValueError, match='Invalid Homebrew package name'):
+            bc.operation_args('upgrade', ['ok', '-rf', 'fine'])
