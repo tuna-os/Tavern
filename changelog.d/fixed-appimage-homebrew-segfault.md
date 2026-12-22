@@ -1,0 +1,1 @@
+Fixed a segmentation fault at launch when the Linux AppImage runs with the Homebrew GTK stack, as the Homebrew cask does. The AppImage no longer bundles an IBus input-method module that newer GTK versions load recursively, and the release job now checks a launch with Homebrew GTK before it publishes.

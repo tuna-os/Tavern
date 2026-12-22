@@ -85,11 +85,9 @@ jobs:
             https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/7a3fbc31a9e5075073ff8790f26effbac5f84453/linuxdeploy-plugin-gtk.sh
           echo 'b0f4cbc684a0103a9651f0955b635eaea0096b3a66c0f5a2c2aa337960375171  linuxdeploy-plugin-gtk.sh' | sha256sum --check
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
-      - name: Build AppImage
+      - name: Deploy GTK into the AppDir
         env:
           ARCH: x86_64
-          LDAI_OUTPUT: Tavern-Linux.AppImage
-          LDAI_UPDATE_INFORMATION: gh-releases-zsync|tuna-os|Tavern|latest|Tavern-Linux.AppImage.zsync
           DEPLOY_GTK_VERSION: 4
         run: |
           ./linuxdeploy-x86_64.AppImage \
@@ -97,8 +95,14 @@ jobs:
             --plugin gtk \
             --custom-apprun packaging/AppRun \
             --desktop-file AppDir/usr/share/applications/org.tunaos.tavern.desktop \
-            --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/org.tunaos.tavern.svg \
-            --output appimage
+            --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/org.tunaos.tavern.svg
+          tools/prune-appdir.sh AppDir
+      - name: Build AppImage
+        env:
+          ARCH: x86_64
+          LDAI_OUTPUT: Tavern-Linux.AppImage
+          LDAI_UPDATE_INFORMATION: gh-releases-zsync|tuna-os|Tavern|latest|Tavern-Linux.AppImage.zsync
+        run: ./linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
       - name: Launch smoke test
         run: |
           sudo apt-get install -y xvfb gdb
@@ -109,6 +113,41 @@ jobs:
           name: release-appimage
           path: Tavern-Linux.AppImage
           if-no-files-found: error
+
+  # The Homebrew cask runs the AppImage with Homebrew's Python, GTK and
+  # libadwaita, which are newer than the build host's (#520).
+  verify-appimage-homebrew:
+    name: Launch AppImage with Homebrew GTK
+    needs: build-appimage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-appimage
+      - name: Install Homebrew and the cask's dependencies
+        run: |
+          curl --fail --location --retry 3 -o install-homebrew.sh \
+            https://raw.githubusercontent.com/Homebrew/install/6e00322e1cb8d4a9f048a35857771ab8a3f4eb00/install.sh
+          echo '1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b  install-homebrew.sh' | sha256sum --check
+          NONINTERACTIVE=1 bash install-homebrew.sh
+          /home/linuxbrew/.linuxbrew/bin/brew install pygobject3 gtk4 libadwaita
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+      - name: Launch smoke test
+        env:
+          PYTHONFAULTHANDLER: 1  # prints the C stack if the app crashes
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          # The launcher runs `env python3`; do not test the runner's own stack.
+          test "$(command -v python3)" = "$HOMEBREW_PREFIX/bin/python3"
+          chmod +x Tavern-Linux.AppImage
+          # The cask puts Homebrew's libraries after the bundled ones.
+          xvfb-run -a env LD_LIBRARY_PATH="$HOMEBREW_PREFIX/lib" \
+            tools/appimage-smoke.sh Tavern-Linux.AppImage 25
 
   build-flatpak:
     name: Flatpak bundle
@@ -141,7 +180,7 @@ jobs:
 
   publish:
     name: Attest and publish release
-    needs: [build-macos, build-appimage, build-flatpak]
+    needs: [build-macos, build-appimage, verify-appimage-homebrew, build-flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write

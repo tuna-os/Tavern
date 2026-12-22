@@ -16,6 +16,7 @@ A merge to `main` never invents or increments a version.
 5. The **Prepare Release Tag** workflow dispatches **Release** at that tag.
    A tag push made with `GITHUB_TOKEN` alone does not start another workflow.
    Release validates the tag/metadata contract and builds all three formats.
+   It launches the AppImage with Ubuntu's GTK and with Homebrew's, and does not publish if either launch crashes.
    It creates one GitHub release, and publishes SHA-256 checksums, an SPDX SBOM, and signed attestations.
 6. Verify an artifact with `gh attestation verify ARTIFACT --repo tuna-os/Tavern`.
    Compare it with `SHA256SUMS` before you update downstream packages.
