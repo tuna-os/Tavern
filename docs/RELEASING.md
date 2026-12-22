@@ -22,6 +22,10 @@ A merge to `main` never invents or increments a version.
 
 The org tap owns `Casks/tavern.rb`. Tavern changes only its version and two
 checksums. The updater needs `HOMEBREW_TAP_SSH_KEY`. It is a deploy key with write access to that tap.
+The updater pushes the change to a `tavern-cask-<version>` branch, never to the
+tap's `main`. The tap opens a PR for that branch and tests the cask. Users get
+the release only after that PR merges. A second run for the same version updates
+the same branch, or does nothing if the branch is current.
 Before a release with new AppImage paths, update the cask structure in the tap.
 In particular, the v0.1.9 cask uses `dev.hanthor.Tavern` desktop and icon paths;
 a release with `org.tunaos.tavern` paths needs a matching tap change.
@@ -57,11 +61,13 @@ release. A tag is a stable release only when each channel has it:
 - the Homebrew cask in tuna-os/homebrew-tap
 
 The job examines the GitHub Release and its assets at once. Other workflows
-publish the cask and the OCI image later. Thus the job runs
+publish the cask and the OCI image later. The cask counts only when its PR is
+merged into the tap's `main`. Thus the job runs
 `tools/check-release-parity.py` again and again for a maximum of 20 minutes.
-If a channel does not have the tag after that time, the job fails. If the job
-cannot read a channel (token scope, registry down), it shows a warning and
-does not fail.
+If a channel does not have the tag after that time, the job fails.
+If only the cask is missing, merge its PR in the tap, then run the failed job
+again. If the job cannot read a channel (token scope, registry down), it shows
+a warning and does not fail.
 
 Run the gate locally against any tag:
 

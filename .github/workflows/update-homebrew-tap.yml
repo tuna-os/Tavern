@@ -34,7 +34,7 @@ jobs:
           test -n "$TAP_SSH_KEY" || { echo '::error::HOMEBREW_TAP_SSH_KEY must be a deploy key with write access to tuna-os/homebrew-tap'; exit 1; }
 
       - name: Checkout the maintained cask
-        uses: actions/checkout@v7.0.1  # zizmor: ignore[artipacked] a later step pushes the cask update to the tap with these credentials
+        uses: actions/checkout@v7.0.1  # zizmor: ignore[artipacked] a later step pushes the cask branch to the tap with these credentials
         with:
           repository: tuna-os/homebrew-tap
           ref: main
@@ -58,13 +58,30 @@ jobs:
             --macos artifacts/Tavern-macOS.zip --linux artifacts/Tavern-Linux.AppImage
           ruby -c tap/Casks/tavern.rb
 
-      - name: Commit and push cask update
+      # Never push to the tap's main: users install from it. The tap opens a PR
+      # for a tavern-cask-* branch and tests the cask there before the merge.
+      - name: Push the cask update to its version branch
         working-directory: tap
         run: |
+          branch="tavern-cask-${RELEASE_TAG#v}"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add Casks/tavern.rb
-          if ! git diff --cached --quiet; then
-            git commit -m "Update Tavern cask to $RELEASE_TAG"
-            git push origin HEAD:main
+          if git diff --cached --quiet; then
+            echo "The tap's main already has this cask; nothing to push."
+            exit 0
           fi
+          git commit -m "Update Tavern cask to $RELEASE_TAG"
+          # Empty when the branch does not exist yet.
+          existing=$(git ls-remote origin "refs/heads/$branch")
+          existing=${existing%%[[:space:]]*}
+          if [ -n "$existing" ]; then
+            git fetch --depth=1 origin "$existing"
+            if git diff --quiet "$existing" HEAD; then
+              echo "$branch already has this update; nothing to push."
+              exit 0
+            fi
+          fi
+          # A re-run replaces the branch, but only if it is still at the commit
+          # read above. An empty lease means that the branch must not exist.
+          git push --force-with-lease="refs/heads/$branch:$existing" origin "HEAD:refs/heads/$branch"

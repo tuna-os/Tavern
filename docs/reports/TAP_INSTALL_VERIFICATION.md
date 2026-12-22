@@ -137,13 +137,14 @@ brew uninstall --zap --cask tuna-os/tap/tavern
 
 ## Automated Workflow
 
-The tap is automatically updated on release publish via `.github/workflows/update-homebrew-tap.yml`:
+A release publish starts the tap update via `.github/workflows/update-homebrew-tap.yml`:
 
 1. Release v0.1.x published with `Tavern-Linux.flatpak` asset
 2. Workflow downloads asset and computes SHA256
 3. Workflow generates `Casks/tavern.rb` with correct hash
-4. Workflow commits and pushes to `tuna-os/homebrew-tap`
-5. Users run `brew update && brew upgrade --cask` to get latest version
+4. Workflow pushes the change to a `tavern-cask-<version>` branch in `tuna-os/homebrew-tap`, never to `main`
+5. The tap opens a PR for that branch and tests the cask
+6. After that PR merges, users run `brew update && brew upgrade --cask` to get latest version
 
 ## Known Issues & Workarounds
 
