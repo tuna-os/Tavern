@@ -30,9 +30,13 @@ or capture.
   Ctrl+F and the app must report that it moved from `browse` to `search`. The
   banner and its message must still show. The receipt must hold a complete
   [interaction record](#interaction-record). Only the candidate lane runs it.
-- `populated-fixture`: the app loads a fixed fixture catalog. This is fixture
-  state, not a real supported host with Homebrew; it must also show the
-  expected `browse` screen.
+- `populated-fixture`: the app runs its normal loading code against a fixed
+  catalog and a stub `brew`, without network (see [Fixture mode](#fixture-mode)).
+  The app must show the `browse` screen with its content, hide the
+  missing-Homebrew banner, and report exactly the packages of the fixture. Here
+  `brew_available=true` means that the app found the stub. This is fixture
+  state: it does not show that Tavern works on a real supported host with
+  Homebrew. Only the candidate lane runs it.
 
 ## Verification
 
@@ -48,7 +52,8 @@ python3 tools/visual_evidence.py verify --receipt out/receipt.json \
 `--runtime` is required for both lanes. `--source-sha` and `--bundle-sha256`
 are required for `candidate-build`. The command also exits 1 if any of them
 is missing or empty. `--runtime-commit` is also required and must match the
-commit of the installed runtime.
+commit of the installed runtime. `--fixture-dir` is required for
+`populated-fixture`: it names the checked-out fixture directory.
 
 The published lane may pass `--allow-unverified-published` while older
 published builds lack app-state readback. The verifier then returns exit code
@@ -72,6 +77,10 @@ The command exits 1 if any of these is true:
 - The scenario needs an interaction and its record is missing or incomplete,
   has the wrong screen before or after, lacks app readback, or finished after
   the frame was captured.
+- The scenario is `populated-fixture` and the reported package lists or the
+  fixture file digests differ from the checkout, or the fixture cannot be read.
+- The scenario is `no-homebrew` or `no-homebrew-search` and the state holds
+  `fixture_loaded`, `fixture` or `fixture_files`.
 - Frames are missing.
 - The receipt records failures, including any that `capture-window` reported.
 - The cleanup result is missing.
@@ -87,17 +96,18 @@ frame dimensions, and the `xdpyinfo` screen dimensions when available (or
 
 Use a fresh output directory for each run. The verifier never accepts
 committed `docs/screenshots/` images as evidence, and CI never updates them.
-Not run yet: the populated fixture scenario (the app has no fixture catalog), a
-real supported host with Homebrew, other desktops, and other architectures.
+Not run yet: a real supported host with Homebrew, other desktops, and other
+architectures. The fixture scenario does not replace any of them.
 The published lane looks only at the first screen: it does not run the
-interaction.
+interaction or the fixture.
 
 ## App-state readback
 
 Set `TAVERN_VISUAL_STATE_FILE=<path>` and the window writes what it shows
 (`window_owner`, `screen`, `brew_available`, `brew_missing_banner_revealed`,
 `no_homebrew_message`) to that path. It writes the file again on each page
-change. The capture command also records the X11
+change, and each time the catalog, installed or outdated packages change, so the
+last file shows the settled state. The capture command also records the X11
 window ID, GTK application ID and WM_CLASS from the live display using the
 shared action's app-PID, descendant-PID, then class-fallback selection order.
 The recorded ID must remain stable and belong to Tavern while the action runs.
@@ -105,9 +115,40 @@ The recorded ID must remain stable and belong to Tavern while the action runs.
 `no-homebrew` and `no-homebrew-search` scenarios require the expected title, “Homebrew is not installed.
 Tavern requires Homebrew to install and manage packages.”; another non-empty
 title does not pass.
-If you leave the readback variable unset, the app writes nothing. The readback
-never writes `fixture_loaded`: the `populated-fixture` scenario has no fixture
-catalog in the app yet, so it cannot pass.
+If you leave the readback variable unset, the app writes nothing.
+
+### Fixture mode
+
+Set `TAVERN_VISUAL_FIXTURE_DIR=<directory>` and the app uses that directory in
+place of Homebrew. `tools/fixtures/visual-populated/` is the fixture for the
+`populated-fixture` scenario. It is not installed with the app. It has:
+
+- `formulae.json` and `casks.json`: a small catalog in the Homebrew API format.
+  Each description starts with `Fixture:`, so the screenshot shows it too.
+- `brew`: a stub that answers the read commands of the app's startup with fixed
+  output. It refuses all other commands, such as `install`, with exit code 1.
+
+In this mode:
+
+- Each `brew` command runs the stub directly, also in Flatpak. If the stub is
+  missing or not executable, the app reports that Homebrew is missing. It never
+  looks for a real Homebrew and does not scan the host's taps.
+- The app uses a new temporary cache with the fixture catalog in it, and removes
+  the cache at shutdown. It does not read or write the user's cache. If it cannot
+  read the catalog, it logs an error and shows no window, so the capture fails.
+- The readback also has `fixture`, with sorted name lists for `formulae`,
+  `casks`, `installed` and `outdated`, and `fixture_loaded`. The lists come from
+  the running backend, not from the fixture files. `fixture_loaded` is true only
+  when the catalog names equal those in the files and the browse page shows its
+  content.
+
+If you leave the variable unset, nothing changes, and the readback has neither
+key, so it holds no package names of the user.
+
+`receipt --fixture-dir` records the SHA-256 of each fixture file in
+`state.fixture_files`. `verify --fixture-dir` compares these digests with the
+checkout. It also reads the names from the checked-out JSON files, runs the
+checked-out stub, and compares the result with `state.fixture`.
 
 ### Window identity
 
@@ -158,7 +199,7 @@ or if `completed_at` is later than the modification time of the PNG.
 jobs, but `candidate-capture` needs `candidate-build`'s bundle, so a build
 failure skips capture. It runs on manual dispatch and on PRs touching
 `src/`, `data/`, `po/`, the manifest, `meson.build`,
-`tools/visual_evidence.py` or the workflow.
+`tools/visual_evidence.py`, `tools/fixtures/` or the workflow.
 
 - `published-artifact`: installs the published app from FlatPark and captures
   it. Source binding is `unknown`. A lane with missing state is explicitly
@@ -172,21 +213,25 @@ failure skips capture. It runs on manual dispatch and on PRs touching
   with `flatpak install --bundle` (only Flathub is added, for the runtime, so
   there is no FlatPark remote to fall back to), captures it and verifies the
   `candidate-build` lane receipt bound to `github.sha` and the digest. It is a
-  matrix with one leg for `no-homebrew` and one for `no-homebrew-search`. Both
-  legs install the same bundle, and one failed leg does not stop the other.
+  matrix with one leg for each of `no-homebrew`, `no-homebrew-search` and
+  `populated-fixture`. All legs install the same bundle, and one failed leg does
+  not stop the others.
   The search leg waits 30 seconds before the frame, not 15, so that the
-  interaction finishes and the page paints first.
+  interaction finishes and the page paints first. Only the fixture leg sets
+  `TAVERN_VISUAL_FIXTURE_DIR`, with read-only access to that directory and with
+  `--unshare=network`. It hides the runner's Homebrew as the other legs do.
 
 Each capture job writes to its own directory in `$RUNNER_TEMP/evidence/` (PNG,
 `state.json`, `capture-window.json`, `capture-window-status.json`,
 `receipt.json`, `manifest.json`, `verify.log`, and `interaction.json` on the
 search leg) with `tools/visual_evidence.py receipt`, always runs `verify`, and
 uploads that directory even on failure. The artifacts are
-`screenshots-published-artifact`, `screenshots-candidate-build-no-homebrew` and
-`screenshots-candidate-build-no-homebrew-search`. `receipt` never invents
+`screenshots-published-artifact`, `screenshots-candidate-build-no-homebrew`,
+`screenshots-candidate-build-no-homebrew-search` and
+`screenshots-candidate-build-populated-fixture`. `receipt` never invents
 state: a missing `state.json` leaves app assertions empty and verification
 fails.
 
-Not run yet: `populated-fixture` (no fixture catalog in the app) and a real host
-with Homebrew. The published lane does not run the interaction, because the
-published package cannot report page changes yet.
+Not run yet: a real host with Homebrew. The published lane does not run the
+interaction or the fixture, because the published package has no readback yet.
+It stays `UNVERIFIED` until that package has one.

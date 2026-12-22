@@ -7,6 +7,7 @@ import shutil
 import subprocess
 
 from .logging_util import get_logger
+from .visual_fixture import stub_brew
 
 _log = get_logger('brew_env')
 
@@ -79,6 +80,14 @@ def _is_flatpak():
 
 def _find_brew():
     """Find brew where commands will run, not inside the Flatpak sandbox."""
+    stub = stub_brew()
+    if stub:
+        # Visual fixture mode: the stub or nothing, never a real Homebrew.
+        if os.path.isfile(stub) and os.access(stub, os.X_OK):
+            return stub
+        _log.warning('No executable stub brew at %s', stub)
+        return 'brew'
+
     if IN_FLATPAK:
         # Sandbox filesystem/PATH visibility does not describe the host. Probe
         # there without granting the app access to the host's Homebrew prefix.
@@ -295,6 +304,10 @@ def should_offer_homebrew_install(brew_bin=None, installed_count=None):
 
 def build_command(args, *, in_flatpak=None, brew_bin=None):
     """Build a Homebrew command without depending on the backend facade."""
+    stub = stub_brew()
+    if stub:
+        # Not brew_bin: its bare 'brew' fallback would run a brew from PATH.
+        return [stub, *args]
     in_flatpak = IN_FLATPAK if in_flatpak is None else in_flatpak
     brew_bin = BREW_BIN if brew_bin is None else brew_bin
     if in_flatpak:

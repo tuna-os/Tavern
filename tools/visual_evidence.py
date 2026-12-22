@@ -50,8 +50,12 @@ SCENARIOS = {
     },
     'populated-fixture': {
         'screen': 'browse', 'brew_available': True, 'fixture_loaded': True,
+        'brew_missing_banner_revealed': False,
     },
 }
+# The scenario that needs --fixture-dir, and the state keys only it may have.
+FIXTURE_SCENARIO = 'populated-fixture'
+FIXTURE_KEYS = ('fixture_loaded', 'fixture', 'fixture_files')
 # scenario -> (screen before, screen after) of the interaction it must record
 INTERACTION_SCREENS = {'no-homebrew-search': ('browse', 'search')}
 INTERACTION_ACTION = 'key ctrl+f'
@@ -232,6 +236,66 @@ def check_interaction(record, screens, out_dir):
     return bad
 
 
+def fixture_files(fixture_dir):
+    """SHA-256 of each file in the fixture directory."""
+    return {path.name: sha256_file(path)
+            for path in sorted(Path(fixture_dir).iterdir()) if path.is_file()}
+
+
+def fixture_expectation(fixture_dir):
+    """The package names the app must report for this fixture.
+
+    ``fixture_dir`` is the checked-out fixture. Its stub brew is run, so the
+    expected names do not come from anything the app wrote.
+    """
+    # Absolute, or '.' would run a `brew` from PATH and not the stub.
+    fixture_dir = Path(fixture_dir).resolve()
+
+    def catalog(name, key):
+        data = json.loads(
+            (fixture_dir / f'{name}.json').read_text(encoding='utf-8'))
+        return sorted(item[key] for item in data)
+
+    def brew(*args):
+        return subprocess.run(
+            [str(fixture_dir / 'brew'), *args], capture_output=True,
+            text=True, check=True, timeout=30).stdout
+
+    outdated = json.loads(brew('outdated', '--json=v2'))
+    return {
+        'formulae': catalog('formulae', 'name'),
+        'casks': catalog('casks', 'token'),
+        'installed': sorted([*brew('list', '--formula', '-1').split(),
+                             *brew('list', '--cask', '-1').split()]),
+        'outdated': sorted(item['name'] for item in
+                           [*outdated['formulae'], *outdated['casks']]),
+    }
+
+
+def check_fixture(state, fixture_dir):
+    """Return failures of the reported fixture; empty means it matches."""
+    try:
+        files = fixture_files(fixture_dir)
+        expected = fixture_expectation(fixture_dir)
+    except (OSError, ValueError, KeyError, TypeError,
+            subprocess.SubprocessError) as exc:
+        return [f'cannot read the fixture in the checkout: {exc!r}']
+    bad = []
+    if state.get('fixture_files') != files:
+        bad.append('fixture file digests do not match the checkout')
+    fixture = state.get('fixture')
+    if not isinstance(fixture, dict):
+        return [*bad, 'fixture state missing']
+    for key, names in expected.items():
+        if fixture.get(key) != names:
+            bad.append(f'fixture {key} do not match the checkout: '
+                       f'{fixture.get(key)!r}, not {names!r}')
+    extra = sorted(set(fixture) - set(expected))
+    if extra:
+        bad.append(f'unexpected fixture state: {extra}')
+    return bad
+
+
 def build_receipt(*, lane, scenario, run, artifact, source, environment,
                   state, out_dir, failures=(), cleanup=None):
     """Hash every PNG in ``out_dir`` into a receipt dict."""
@@ -273,7 +337,8 @@ def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
     ``expect`` carries what this run must have produced: ``lane``,
     ``scenario``, ``run_id``, ``run_attempt``, ``app_id``, ``runtime``
     (expected runtime ref/commit), and for the candidate lane
-    ``source_sha`` and ``bundle_sha256``. All of these are required: an
+    ``source_sha`` and ``bundle_sha256``. The populated fixture also needs
+    ``fixture_dir``, the checked-out fixture. All of these are required: an
     expectation that is missing or empty fails the receipt, so an absent
     digest can never match an absent digest.
     """
@@ -283,6 +348,8 @@ def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
                 'runtime', 'runtime_commit']
     if expect.get('lane') == 'candidate-build':
         required += ['source_sha', 'bundle_sha256']
+    if expect.get('scenario') == FIXTURE_SCENARIO:
+        required.append('fixture_dir')
     for key in required:
         if not expect.get(key):
             bad.append(f'expectation {key!r} not supplied')
@@ -375,6 +442,13 @@ def verify(receipt, out_dir, *, expect, allow_unverified_published=False):
         if receipt.get('scenario') in ('no-homebrew', 'no-homebrew-search') \
                 and state.get('no_homebrew_message') != NO_HOMEBREW_MESSAGE:
             bad.append('expected no-Homebrew message missing or incorrect')
+    if expect['scenario'] == FIXTURE_SCENARIO:
+        bad += check_fixture(state, expect['fixture_dir'])
+    else:
+        fixture_state = [key for key in FIXTURE_KEYS if key in state]
+        if fixture_state:
+            bad.append(f'fixture state in a {expect["scenario"]} receipt: '
+                       f'{fixture_state}')
     if receipt.get('scenario') in INTERACTION_SCREENS:
         bad += check_interaction(
             state.get('interaction'), INTERACTION_SCREENS[receipt['scenario']],
@@ -471,6 +545,11 @@ def write_receipt(args):
             state['interaction'] = interaction
             if interaction_is_late(interaction, out_dir):
                 failures.append(LATE_INTERACTION)
+    if args.fixture_dir:
+        try:
+            state['fixture_files'] = fixture_files(args.fixture_dir)
+        except OSError as exc:
+            failures.append(f'fixture directory unreadable: {exc}')
 
     def info(value, option):
         return value or flatpak_info(args.app_id, option)
@@ -748,6 +827,9 @@ def main(argv=None):
     r.add_argument('--capture-window-file', required=True)
     r.add_argument('--interaction-file',
                    help='interaction.json that capture-window wrote')
+    r.add_argument('--fixture-dir',
+                   help='fixture directory the app ran against; its file '
+                        'digests go in the receipt')
     r.add_argument('--app-id', default='org.tunaos.tavern')
     r.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''))
     r.add_argument('--run-attempt',
@@ -788,6 +870,9 @@ def main(argv=None):
     v.add_argument('--runtime-commit', required=True)
     v.add_argument('--source-sha')
     v.add_argument('--bundle-sha256')
+    v.add_argument('--fixture-dir',
+                   help='checked-out fixture directory; required for the '
+                        f'{FIXTURE_SCENARIO} scenario')
     v.add_argument('--allow-unverified-published', action='store_true',
                    help='report missing published app-state readback as '
                         'unverified, not passed')
@@ -805,6 +890,7 @@ def main(argv=None):
         'app_id': args.app_id, 'runtime': args.runtime,
         'runtime_commit': args.runtime_commit,
         'source_sha': args.source_sha, 'bundle_sha256': args.bundle_sha256,
+        'fixture_dir': args.fixture_dir,
     }
     failures = verify(
         receipt, args.out_dir, expect=expect,

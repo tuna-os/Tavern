@@ -18,6 +18,7 @@ on:
       - "org.tunaos.tavern.json"
       - "meson.build"
       - "tools/visual_evidence.py"
+      - "tools/fixtures/**"
       - ".github/workflows/screenshots.yml"
   workflow_dispatch:
 
@@ -217,7 +218,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [no-homebrew, no-homebrew-search]
+        scenario: [no-homebrew, no-homebrew-search, populated-fixture]
     permissions:
       contents: read
     env:
@@ -266,10 +267,13 @@ jobs:
           # --socket=x11 so the sandbox can see the Xvfb the action started.
           # TAVERN_VISUAL_STATE_FILE makes the app write what it shows, so the
           # verifier checks app state and not just a PNG.
-          # The runner image ships Homebrew. The last two options hide it, on
-          # the host and in the sandbox, to set up the no-homebrew scenarios.
+          # The runner image ships Homebrew. --no-talk-name and --nofilesystem
+          # hide it, on the host and in the sandbox, to set up the no-homebrew
+          # scenarios and to keep it out of the fixture one.
           # Only the search leg drives the app: it opens the search page and
-          # reads the new state back. The action word-splits this input.
+          # reads the new state back. Only the fixture leg gets the fixture
+          # catalog and stub brew, without network. The action word-splits
+          # this input.
           command: >-
             python3 tools/visual_evidence.py capture-window
             --app-id org.tunaos.tavern
@@ -281,6 +285,7 @@ jobs:
             --filesystem=${{ runner.temp }}/evidence/candidate-build-${{ matrix.scenario }}
             --no-talk-name=org.freedesktop.Flatpak
             --nofilesystem=/home/linuxbrew
+            ${{ matrix.scenario == 'populated-fixture' && format('--unshare=network --env=TAVERN_VISUAL_FIXTURE_DIR={0}/tools/fixtures/visual-populated --filesystem={0}/tools/fixtures/visual-populated:ro', github.workspace) || '' }}
             org.tunaos.tavern
           name: main-window
           out-dir: ${{ runner.temp }}/evidence/candidate-build-${{ matrix.scenario }}
@@ -315,6 +320,9 @@ jobs:
           if [ "$SCENARIO" = no-homebrew-search ]; then
             args+=(--interaction-file "$OUT_DIR/interaction.json")
           fi
+          if [ "$SCENARIO" = populated-fixture ]; then
+            args+=(--fixture-dir tools/fixtures/visual-populated)
+          fi
           if command -v xdpyinfo >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
             screen="$(
               xdpyinfo -display "$DISPLAY" 2>/dev/null |
@@ -339,6 +347,10 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/evidence/candidate-build-${{ matrix.scenario }}
         run: |
           set -o pipefail
+          args=()
+          if [ "$SCENARIO" = populated-fixture ]; then
+            args+=(--fixture-dir tools/fixtures/visual-populated)
+          fi
           python3 tools/visual_evidence.py verify \
             --receipt "$OUT_DIR/receipt.json" --out-dir "$OUT_DIR" \
             --lane candidate-build --scenario "$SCENARIO" \
@@ -346,7 +358,7 @@ jobs:
             --runtime org.gnome.Platform/x86_64/50 \
             --runtime-commit "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/50)" \
             --source-sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" \
-            2>&1 | tee "$OUT_DIR/verify.log"
+            "${args[@]}" 2>&1 | tee "$OUT_DIR/verify.log"
 
       # Uploaded for review, deliberately NOT committed by CI. An unreviewed
       # auto-commit is how a bad capture publishes itself.

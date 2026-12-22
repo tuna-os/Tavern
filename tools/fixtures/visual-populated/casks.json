@@ -1,0 +1,78 @@
+[
+  {
+    "token": "firefox",
+    "full_token": "firefox",
+    "tap": "homebrew/cask",
+    "name": [
+      "Mozilla Firefox"
+    ],
+    "desc": "Fixture: web browser",
+    "homepage": "https://firefox.example.invalid/",
+    "url": "https://firefox.example.invalid/firefox-135.0.tar.gz",
+    "version": "135.0",
+    "depends_on": {},
+    "supported_platforms": [
+      "macos",
+      "linux"
+    ],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "token": "font-jetbrains-mono",
+    "full_token": "font-jetbrains-mono",
+    "tap": "homebrew/cask",
+    "name": [
+      "JetBrains Mono"
+    ],
+    "desc": "Fixture: typeface for developers",
+    "homepage": "https://font-jetbrains-mono.example.invalid/",
+    "url": "https://font-jetbrains-mono.example.invalid/font-jetbrains-mono-2.304.tar.gz",
+    "version": "2.304",
+    "depends_on": {},
+    "supported_platforms": [
+      "macos",
+      "linux"
+    ],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "token": "obsidian",
+    "full_token": "obsidian",
+    "tap": "homebrew/cask",
+    "name": [
+      "Obsidian"
+    ],
+    "desc": "Fixture: knowledge base on Markdown files",
+    "homepage": "https://obsidian.example.invalid/",
+    "url": "https://obsidian.example.invalid/obsidian-1.8.4.tar.gz",
+    "version": "1.8.4",
+    "depends_on": {},
+    "supported_platforms": [
+      "macos",
+      "linux"
+    ],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "token": "visual-studio-code",
+    "full_token": "visual-studio-code",
+    "tap": "homebrew/cask",
+    "name": [
+      "Visual Studio Code"
+    ],
+    "desc": "Fixture: source code editor",
+    "homepage": "https://visual-studio-code.example.invalid/",
+    "url": "https://visual-studio-code.example.invalid/visual-studio-code-1.97.0.tar.gz",
+    "version": "1.97.0",
+    "depends_on": {},
+    "supported_platforms": [
+      "macos",
+      "linux"
+    ],
+    "deprecated": false,
+    "disabled": false
+  }
+]

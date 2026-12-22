@@ -1,0 +1,156 @@
+[
+  {
+    "name": "bat",
+    "full_name": "bat",
+    "tap": "homebrew/core",
+    "desc": "Fixture: file viewer with syntax highlighting",
+    "license": "Apache-2.0",
+    "homepage": "https://bat.example.invalid/",
+    "versions": {
+      "stable": "0.25.0"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://bat.example.invalid/bat-0.25.0.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "fzf",
+    "full_name": "fzf",
+    "tap": "homebrew/core",
+    "desc": "Fixture: command-line fuzzy finder",
+    "license": "MIT",
+    "homepage": "https://fzf.example.invalid/",
+    "versions": {
+      "stable": "0.60.0"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://fzf.example.invalid/fzf-0.60.0.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "gh",
+    "full_name": "gh",
+    "tap": "homebrew/core",
+    "desc": "Fixture: GitHub command-line tool",
+    "license": "MIT",
+    "homepage": "https://gh.example.invalid/",
+    "versions": {
+      "stable": "2.67.0"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://gh.example.invalid/gh-2.67.0.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "git",
+    "full_name": "git",
+    "tap": "homebrew/core",
+    "desc": "Fixture: distributed revision control system",
+    "license": "GPL-2.0-only",
+    "homepage": "https://git.example.invalid/",
+    "versions": {
+      "stable": "2.48.1"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://git.example.invalid/git-2.48.1.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "htop",
+    "full_name": "htop",
+    "tap": "homebrew/core",
+    "desc": "Fixture: interactive process viewer",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://htop.example.invalid/",
+    "versions": {
+      "stable": "3.3.0"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://htop.example.invalid/htop-3.3.0.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "jq",
+    "full_name": "jq",
+    "tap": "homebrew/core",
+    "desc": "Fixture: command-line JSON processor",
+    "license": "MIT",
+    "homepage": "https://jq.example.invalid/",
+    "versions": {
+      "stable": "1.7.1"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://jq.example.invalid/jq-1.7.1.tar.gz"
+      }
+    },
+    "dependencies": [
+      "oniguruma"
+    ],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "oniguruma",
+    "full_name": "oniguruma",
+    "tap": "homebrew/core",
+    "desc": "Fixture: regular expressions library",
+    "license": "BSD-2-Clause",
+    "homepage": "https://oniguruma.example.invalid/",
+    "versions": {
+      "stable": "6.9.10"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://oniguruma.example.invalid/oniguruma-6.9.10.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  },
+  {
+    "name": "ripgrep",
+    "full_name": "ripgrep",
+    "tap": "homebrew/core",
+    "desc": "Fixture: recursive text search tool",
+    "license": "Unlicense",
+    "homepage": "https://ripgrep.example.invalid/",
+    "versions": {
+      "stable": "14.1.1"
+    },
+    "urls": {
+      "stable": {
+        "url": "https://ripgrep.example.invalid/ripgrep-14.1.1.tar.gz"
+      }
+    },
+    "dependencies": [],
+    "deprecated": false,
+    "disabled": false
+  }
+]

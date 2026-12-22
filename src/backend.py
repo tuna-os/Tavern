@@ -16,6 +16,7 @@ import json
 import os
 import struct
 import subprocess
+import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import urlopen, Request
@@ -52,6 +53,7 @@ from .catalog_store import CatalogStore
 
 from .cache_policy import CacheManager
 from .state_db import StateDB
+from .visual_fixture import fixture_dir, seed_cache
 
 
 class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, UiMixin, GObject.Object):
@@ -83,6 +85,8 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
             self._icon_executor.shutdown(wait=False, cancel_futures=True)
         if hasattr(self, '_state_db') and self._state_db is not None:
             self._state_db.close()
+        if getattr(self, '_fixture_cache', None) is not None:
+            self._fixture_cache.cleanup()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -96,7 +100,14 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
         self._icon_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix='tavern-icon')
         self._icon_inflight = {}  # package name -> [(package, callback), ...]
         self._icon_lock = threading.Lock()
-        self._cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
+        self._fixture_cache = None
+        if fixture_dir():
+            # Visual fixture mode must not read or write the user's cache.
+            self._fixture_cache = tempfile.TemporaryDirectory(
+                prefix='tavern-fixture-', ignore_cleanup_errors=True)
+            self._cache_dir = self._fixture_cache.name
+        else:
+            self._cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
         os.makedirs(self._cache_dir, exist_ok=True)
         self._cache_manager = CacheManager(self._cache_dir)
         self._state_db = StateDB(os.path.join(self._cache_dir, 'state.db'))
@@ -104,6 +115,8 @@ class BrewBackend(TapsMixin, MediaMixin, CacheMixin, RemoteMixin, StateMixin, Ui
             # A schema bump discards the JSON files; state.db holds the same
             # data in the old schema and must not outlive them.
             self._state_db.clear()
+        if self._fixture_cache is not None:
+            seed_cache(self)
         _log.debug('BrewBackend init  cache_dir=%s', self._cache_dir)
 
     @property

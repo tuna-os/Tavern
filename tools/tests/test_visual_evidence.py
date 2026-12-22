@@ -4,6 +4,7 @@ and a negative fixture for each rejection the acceptance contract names."""
 import copy
 import json
 import os
+import shutil
 import signal
 import struct
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from loader import load_module
+from loader import REPO_ROOT, load_module
 
 ve = load_module('tools/visual_evidence.py', 'visual_evidence')
 
@@ -22,6 +23,17 @@ APP = 'org.tunaos.tavern'
 SHA = 'a' * 40
 BUNDLE = 'b' * 64
 SEARCH = 'no-homebrew-search'
+POPULATED = 'populated-fixture'
+FIXTURE_DIR = REPO_ROOT / 'tools/fixtures/visual-populated'
+# Written out, so that a mistake in the verifier's own list cannot hide.
+FIXTURE_STATE = {
+    'formulae': ['bat', 'fzf', 'gh', 'git', 'htop', 'jq', 'oniguruma',
+                 'ripgrep'],
+    'casks': ['firefox', 'font-jetbrains-mono', 'obsidian',
+              'visual-studio-code'],
+    'installed': ['bat', 'firefox', 'jq', 'oniguruma', 'ripgrep'],
+    'outdated': ['ripgrep'],
+}
 
 
 def png_bytes(width, height):
@@ -66,6 +78,11 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         state['no_homebrew_message'] = ve.NO_HOMEBREW_MESSAGE
     if scenario == SEARCH:
         state['interaction'] = interaction_record()
+    if scenario == POPULATED:
+        state['fixture'] = copy.deepcopy(FIXTURE_STATE)
+        state['fixture_files'] = {
+            name: ve.sha256_file(FIXTURE_DIR / name)
+            for name in ('brew', 'casks.json', 'formulae.json')}
     receipt = ve.build_receipt(
         lane=lane, scenario=scenario,
         run={'id': '7', 'attempt': '1'},
@@ -89,6 +106,8 @@ def make(tmp_path, lane, scenario='no-homebrew', **over):
         'runtime_commit': 'runtime-c0ffee',
         'source_sha': SHA, 'bundle_sha256': BUNDLE,
     }
+    if scenario == POPULATED:
+        expect['fixture_dir'] = str(FIXTURE_DIR)
     return receipt, expect
 
 
@@ -967,9 +986,197 @@ def test_only_the_candidate_search_leg_runs_the_interaction():
                 '.github/workflows/screenshots.yml').read_text()
     published, candidate = workflow.split('  candidate-capture:\n')
     assert '--interaction' not in published
-    assert 'scenario: [no-homebrew, no-homebrew-search]' in candidate
+    assert 'scenario: [no-homebrew, no-homebrew-search, populated-fixture]' \
+        in candidate
     assert 'fail-fast: false' in candidate
     assert "matrix.scenario == 'no-homebrew-search' && " in candidate
     assert 'screenshots-candidate-build-${{ matrix.scenario }}' in candidate
     for script in candidate.split('run: |')[1:]:
         assert '${{ matrix' not in script.split('\n\n', 1)[0]
+
+
+# --- the populated fixture ------------------------------------------------
+
+def reject_fixture(tmp_path, mutate, needle):
+    reject(tmp_path, 'candidate-build', mutate, needle, POPULATED)
+
+
+@pytest.mark.parametrize('key', sorted(FIXTURE_STATE))
+@pytest.mark.parametrize('value', [None, [], ['ripgrep', 'zzz-other']])
+def test_fixture_rejects_a_wrong_or_missing_list(tmp_path, key, value):
+    def m(r, e):
+        if value is None:
+            r['state']['fixture'].pop(key)
+        else:
+            r['state']['fixture'][key] = value
+    reject_fixture(tmp_path, m, f'fixture {key} do not match')
+
+
+@pytest.mark.parametrize('value', [None, [], 'ripgrep'])
+def test_fixture_rejects_a_missing_fixture_object(tmp_path, value):
+    reject_fixture(tmp_path, lambda r, e: r['state'].update(fixture=value),
+                   'fixture state missing')
+
+
+def test_fixture_rejects_unknown_fixture_state(tmp_path):
+    reject_fixture(tmp_path,
+                   lambda r, e: r['state']['fixture'].update(taps=['x/y']),
+                   "unexpected fixture state: ['taps']")
+
+
+@pytest.mark.parametrize('change,needle', [
+    ({'fixture_loaded': False}, 'fixture_loaded'),
+    ({'brew_missing_banner_revealed': True}, 'brew_missing_banner_revealed'),
+    ({'brew_available': False}, 'brew_available'),
+])
+def test_fixture_rejects_a_wrong_app_state(tmp_path, change, needle):
+    reject_fixture(tmp_path, lambda r, e: r['state'].update(change),
+                   f'state assertion failed: {needle}')
+
+
+@pytest.mark.parametrize('change', [
+    lambda files: files.update({'formulae.json': 'f' * 64}),
+    lambda files: files.pop('brew'),
+    lambda files: files.update({'extra.json': 'f' * 64}),
+])
+def test_fixture_rejects_a_changed_file_digest(tmp_path, change):
+    reject_fixture(tmp_path, lambda r, e: change(r['state']['fixture_files']),
+                   'fixture file digests')
+
+
+def test_fixture_rejects_a_receipt_without_digests(tmp_path):
+    reject_fixture(tmp_path, lambda r, e: r['state'].pop('fixture_files'),
+                   'fixture file digests')
+
+
+@pytest.mark.parametrize('value', [None, ''])
+def test_fixture_requires_a_fixture_dir(tmp_path, value):
+    reject_fixture(tmp_path, lambda r, e: e.update(fixture_dir=value),
+                   "expectation 'fixture_dir' not supplied")
+
+
+def test_fixture_expectation_comes_from_the_checkout(tmp_path):
+    """Another stub or catalog changes what the verifier expects."""
+    checkout = tmp_path / 'checkout'
+    shutil.copytree(FIXTURE_DIR, checkout)
+    stub = checkout / 'brew'
+    stub.write_text(stub.read_text().replace('bat jq', 'jq'))
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    reject_fixture(out_dir, lambda r, e: e.update(fixture_dir=str(checkout)),
+                   'fixture installed do not match')
+
+
+@pytest.mark.parametrize('damage', [
+    lambda path: (path / 'casks.json').write_text('{'),
+    lambda path: (path / 'casks.json').write_text('[{"name": ["No token"]}]'),
+    lambda path: (path / 'casks.json').unlink(),
+    lambda path: (path / 'brew').chmod(0o644),
+    lambda path: (path / 'brew').write_text('#!/bin/sh\nexit 1\n'),
+])
+def test_fixture_rejects_an_unusable_checkout(tmp_path, damage):
+    checkout = tmp_path / 'checkout'
+    shutil.copytree(FIXTURE_DIR, checkout)
+    damage(checkout)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    reject_fixture(out_dir, lambda r, e: e.update(fixture_dir=str(checkout)),
+                   'cannot read the fixture')
+
+
+@pytest.mark.parametrize('scenario', ['no-homebrew', SEARCH])
+@pytest.mark.parametrize('key,value', [
+    ('fixture_loaded', True), ('fixture_loaded', False),
+    ('fixture', FIXTURE_STATE), ('fixture', None), ('fixture_files', {})])
+def test_no_homebrew_rejects_fixture_state(tmp_path, scenario, key, value):
+    reject(tmp_path, 'candidate-build',
+           lambda r, e: r['state'].update({key: value}),
+           f"fixture state in a {scenario} receipt: ['{key}']", scenario)
+
+
+def test_fixture_cli_roundtrip(tmp_path, monkeypatch, capsys):
+    cli_receipt(tmp_path, 'candidate-build')
+    (tmp_path / 'state.json').write_text(json.dumps({
+        'readback': True, 'window_owner': APP, 'screen': 'browse',
+        'brew_available': True, 'brew_missing_banner_revealed': False,
+        'no_homebrew_message': '', 'fixture_loaded': True,
+        'fixture': FIXTURE_STATE}))
+    # A relative path must not turn the stub into a `brew` from PATH.
+    monkeypatch.chdir(FIXTURE_DIR)
+    run = ['--lane', 'candidate-build', '--scenario', POPULATED,
+           '--out-dir', str(tmp_path), '--run-id', '7', '--run-attempt', '1',
+           '--runtime', 'org.gnome.Platform/x86_64/50',
+           '--runtime-commit', 'runtime-c0ffee', '--source-sha', SHA,
+           '--bundle-sha256', BUNDLE]
+    assert ve.main([
+        'receipt', *run, '--fixture-dir', '.', '--cleanup',
+        '--state-file', str(tmp_path / 'state.json'),
+        '--capture-window-file', str(tmp_path / 'capture-window.json'),
+        '--ref', 'app/org.tunaos.tavern/x86_64/stable',
+        '--commit', 'c0ffee']) == 0
+    verify = ['verify', *run, '--receipt', str(tmp_path / 'receipt.json')]
+
+    assert ve.main([*verify, '--fixture-dir', '.']) == 0
+    assert ve.main(verify) == 1
+    assert "'fixture_dir' not supplied" in capsys.readouterr().err
+
+
+def test_fixture_receipt_without_a_readable_fixture_is_a_failure(tmp_path):
+    cli_receipt(tmp_path, 'candidate-build')
+    assert ve.main([
+        'receipt', '--lane', 'candidate-build', '--scenario', POPULATED,
+        '--out-dir', str(tmp_path), '--fixture-dir', str(tmp_path / 'absent'),
+        '--state-file', str(tmp_path / 'state.json'),
+        '--capture-window-file', str(tmp_path / 'capture-window.json')]) == 0
+    receipt = json.loads((tmp_path / 'receipt.json').read_text())
+    assert any('fixture' in failure for failure in receipt['failures'])
+
+
+def test_fixture_files_match_what_the_tests_expect():
+    formulae, casks = (
+        json.loads((FIXTURE_DIR / name).read_text())
+        for name in ('formulae.json', 'casks.json'))
+    assert [item['name'] for item in formulae] == FIXTURE_STATE['formulae']
+    assert [item['token'] for item in casks] == FIXTURE_STATE['casks']
+    assert all('linux' in item['supported_platforms'] for item in casks)
+    assert all(item['desc'].startswith('Fixture: ')
+               for item in formulae + casks)
+
+
+def run_stub(*args):
+    return subprocess.run([FIXTURE_DIR / 'brew', *args], capture_output=True,
+                          text=True, check=False, timeout=10)
+
+
+def test_stub_brew_answers_only_read_commands():
+    assert os.access(FIXTURE_DIR / 'brew', os.X_OK)
+    for args in (['list', '--formula', '-1'], ['list', '--cask', '-1'],
+                 ['list', '--pinned'], ['outdated', '--json=v2'],
+                 ['trust', '--json=v1'], ['doctor']):
+        assert run_stub(*args).returncode == 0, args
+    for args in ([], ['install', 'bat'], ['uninstall', 'bat'], ['upgrade'],
+                 ['list'], ['list', '--formula', '-1', 'bat'], ['shellenv']):
+        result = run_stub(*args)
+        assert result.returncode == 1, args
+        assert result.stdout == '' and 'Error' in result.stderr
+
+
+def test_only_the_fixture_leg_gets_the_fixture():
+    workflow = (REPO_ROOT / '.github/workflows/screenshots.yml').read_text()
+    published, candidate = workflow.split('  candidate-capture:\n')
+    assert '"tools/fixtures/**"' in published
+    assert 'TAVERN_VISUAL_FIXTURE_DIR' not in published
+    assert '--fixture-dir' not in published
+    option = next(line for line in candidate.splitlines()
+                  if 'TAVERN_VISUAL_FIXTURE_DIR' in line and '${{' in line)
+    assert "matrix.scenario == 'populated-fixture' && format(" in option
+    assert option.rstrip().endswith("|| '' }}")
+    for flag in ('--unshare=network',
+                 '--env=TAVERN_VISUAL_FIXTURE_DIR={0}/tools/fixtures/visual-populated',
+                 '--filesystem={0}/tools/fixtures/visual-populated:ro'):
+        assert flag in option
+    guard = 'if [ "$SCENARIO" = populated-fixture ]; then'
+    assert candidate.count(guard) == 2
+    assert candidate.count('--fixture-dir') == 2
+    for part in candidate.split(guard)[1:]:
+        assert '--fixture-dir' in part.split('fi\n', 1)[0]

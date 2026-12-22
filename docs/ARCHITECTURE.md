@@ -232,6 +232,7 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `state_db.py` | backend | `StateDB`: the SQLite file `state.db` in the cache directory. It keeps the catalogs, the installed, outdated, and pinned lists, and the last Doctor report between sessions. |
 | `brew_commands.py` | policy | Read-only `brew` subcommands. |
 | `brew_env.py` | platform | Flatpak and `brew` detection, PATH ordering policy (Bluefin parity), missing-Homebrew install commands, and `brew` subprocess construction. |
+| `visual_fixture.py` | platform | Opt-in fixture mode for visual evidence: a stub `brew` and a fixed catalog (`docs/VISUAL_EVIDENCE.md`). |
 | `search_provider.py` | integration | GNOME Shell search through D-Bus, from the cached `linux_packages.json`. |
 | `search_service.py` | integration | The `tavern-search-provider` process. It runs `search_provider.py` on D-Bus without GTK or the backend. |
 | `git_forge.py` | backend | Finds GitHub, GitLab, or Codeberg from a source URL for the version history. |
