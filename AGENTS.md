@@ -18,6 +18,8 @@ The tap owns runtime dependencies, AppRun patches, desktop artifacts, icons,
 and cache refresh hooks. Artifact paths must match the released AppImage.
 
 The updater requires `HOMEBREW_TAP_SSH_KEY`. It is a deploy key with write access to the org tap.
+It pushes the bump to a `tavern-cask-<version>` branch, never to the tap's `main`.
+The tap opens the PR and tests the cask there; users get the release after that merge.
 Rejected pushes fail the job. Both install verification jobs use the org tap.
 
 ## A green host test job is not full coverage
