@@ -190,8 +190,8 @@ class TavernInstalledPage(Adw.Bin):
         updates = [pkg for pkg in installed if self._is_outdated(pkg)]
         normal = [pkg for pkg in installed if not self._is_outdated(pkg)]
 
-        self.updates_flow.set_max_children_per_line(1 if len(updates) <= 1 else 2)
-        self.installed_flow.set_max_children_per_line(1 if len(normal) <= 1 else 2)
+        self.updates_flow.set_max_children_per_line(min(3, max(1, len(updates))))
+        self.installed_flow.set_max_children_per_line(min(3, max(1, len(normal))))
 
         for pkg in updates:
             self._append_tile(self.updates_flow, pkg, outdated=True)

@@ -391,6 +391,7 @@ class TavernPackageDetails(Adw.NavigationPage):
                 from gi.repository import Gdk
                 texture = Gdk.Texture.new_for_pixbuf(pixbuf)
                 self.detail_icon.set_from_paintable(texture)
+                self.detail_icon.remove_css_class('dim-label')
                 self.detail_icon.add_css_class('icon-dropshadow')
             except Exception:
                 pass

@@ -53,6 +53,31 @@ def test_installed_toolbar_stacks_controls_at_narrow_width():
         window.destroy()
 
 
+@pytest.mark.parametrize('count, columns', [(1, 1), (2, 2), (4, 3)])
+def test_installed_columns_follow_package_count_up_to_three(
+        tmp_path, monkeypatch, count, columns):
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    backend = BrewBackend()
+    monkeypatch.setattr(backend, 'fetch_icon_async', lambda package, callback: None)
+
+    page = TavernInstalledPage()
+    page.set_backend_and_manager(backend, TaskManager(backend))
+
+    names = [f'{kind}-{i}' for kind in ('current', 'outdated') for i in range(count)]
+    backend._formulae = [
+        Package({'name': name}, 'formula', installed_set=set(names))
+        for name in names]
+    page._on_outdated_changed(backend, {
+        name: {'pkg_type': 'formula', 'installed': '1.0', 'latest': '2.0'}
+        for name in names if name.startswith('outdated')})
+    page.refresh(backend)
+
+    for flow in (page.updates_flow, page.installed_flow):
+        assert flow.get_child_at_index(count - 1) is not None
+        assert flow.get_child_at_index(count) is None
+        assert flow.get_max_children_per_line() == columns
+
+
 def test_installed_page_refresh_and_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
     

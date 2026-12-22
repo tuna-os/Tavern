@@ -223,13 +223,15 @@ class TavernPackageTile(Adw.Bin):
 
     def set_icon_pixbuf(self, pixbuf):
         if pixbuf is None:
-            self.package_icon.set_from_icon_name('application-x-executable-symbolic')
+            self.package_icon.set_from_icon_name('package-x-generic-symbolic')
+            self.package_icon.add_css_class('dim-label')
             self.package_icon.remove_css_class('icon-dropshadow')
             return
         try:
             from gi.repository import Gdk
             texture = Gdk.Texture.new_for_pixbuf(pixbuf)
             self.package_icon.set_from_paintable(texture)
+            self.package_icon.remove_css_class('dim-label')
             self.package_icon.add_css_class('icon-dropshadow')
         except Exception:
             pass
