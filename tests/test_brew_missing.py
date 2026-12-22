@@ -152,6 +152,7 @@ class TestWindowBannerState:
                 return 'Homebrew is not installed'
 
         class MockWindow:
+            _write_visual_state = TavernWindow._write_visual_state
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
             def get_application(self):
@@ -178,6 +179,7 @@ class TestWindowBannerState:
                 return 'Homebrew is not installed'
 
         class MockWindow:
+            _write_visual_state = TavernWindow._write_visual_state
             def __init__(self):
                 self.brew_missing_banner = MockBanner()
             def get_application(self):
@@ -211,6 +213,7 @@ class TestWindowWritesVisualState:
                 return 'Homebrew is not installed'
 
         class Win:
+            _write_visual_state = TavernWindow._write_visual_state
             brew_missing_banner = Banner()
             def get_application(self):
                 return App()
