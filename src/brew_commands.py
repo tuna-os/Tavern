@@ -1,10 +1,13 @@
 """Small, shell-free Homebrew command boundaries and report validation."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
 import json
 import os
 import re
 import subprocess
+
+_ = gettext.gettext
 
 
 def _build_command(args):
@@ -37,7 +40,7 @@ def validate_name(name):
     if not isinstance(name, str) or not re.fullmatch(
         r'[A-Za-z0-9][A-Za-z0-9@+_.-]*(?:/[A-Za-z0-9][A-Za-z0-9@+_.-]*)*', name
     ):
-        raise ValueError('Invalid Homebrew package name')
+        raise ValueError(_('Invalid Homebrew package name'))
     return name
 
 
@@ -80,15 +83,15 @@ def operation_args(operation, names, *, cask=False, qualified=None):
 def version_install_args(formula, version):
     validate_name(formula)
     if not re.fullmatch(r'[0-9][A-Za-z0-9.+_-]*', version):
-        raise ValueError('Enter a version that starts with a number, such as 14.1.0')
+        raise ValueError(_('Enter a version that starts with a number, such as 14.1.0'))
     if '@' in formula and formula.rsplit('@', 1)[1] != version:
-        raise ValueError('The formula suffix and requested version must match')
+        raise ValueError(_('The formula suffix and requested version must match'))
     return ('version-install', formula, version)
 
 
 def parse_services(result):
     if result.returncode:
-        raise ValueError(transcript(result) or 'Could not list user services')
+        raise ValueError(transcript(result) or _('Could not list user services'))
     data = _json_response(result)
     if not isinstance(data, list):
         raise ValueError('Unexpected Homebrew services response')
@@ -102,7 +105,7 @@ def parse_services(result):
 def parse_vulns(result):
     # Status 1 means findings OR incomplete coverage, not necessarily a crash.
     if result.returncode not in (0, 1):
-        raise ValueError(transcript(result) or 'Security scan failed')
+        raise ValueError(transcript(result) or _('Security scan failed'))
     data = _json_response(result)
     if not isinstance(data, dict) or not isinstance(data.get('findings'), list):
         raise ValueError('Unexpected Homebrew vulnerability response')

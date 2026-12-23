@@ -45,8 +45,8 @@ class TavernBrewfilePage(Adw.Bin):
     flatpaks_flow = Gtk.Template.Child()
     install_all_button = Gtk.Template.Child()
     remove_all_button = Gtk.Template.Child()
-    source_button = Gtk.Template.Child()
-    deps_button = Gtk.Template.Child()
+    source_row = Gtk.Template.Child()
+    deps_row = Gtk.Template.Child()
     source_notice = Gtk.Template.Child()
     extra_entries_label = Gtk.Template.Child()
 
@@ -58,7 +58,8 @@ class TavernBrewfilePage(Adw.Bin):
         self.runner = None
         self._brewfile_path = None
         self._document = None
-        self._default_notice = self.source_notice.get_label()
+        self._default_notice = (
+            self.source_notice.get_title(), self.source_notice.get_subtitle())
         self.parsed_data = None
         self._packages = []
         self._flatpak_errors = {}
@@ -70,8 +71,8 @@ class TavernBrewfilePage(Adw.Bin):
         # Connect button signals
         self.install_all_button.connect('clicked', self._on_install_all_clicked)
         self.remove_all_button.connect('clicked', self._on_remove_all_clicked)
-        self.source_button.connect('clicked', self._show_source)
-        self.deps_button.connect('clicked', self._show_dependencies)
+        self.source_row.connect('activated', self._show_source)
+        self.deps_row.connect('activated', self._show_dependencies)
 
     def set_backend_and_manager(self, backend, task_manager):
         """Set the backend and task manager after widget creation."""  
@@ -90,17 +91,18 @@ class TavernBrewfilePage(Adw.Bin):
         self._brewfile_path = path
         self._packages = []
         self._tile_map = {}
-        self.source_notice.set_label(self._default_notice)
+        self._set_notice(*self._default_notice)
         try:
             self._document = BrewfileDocument.read(path)
         except (OSError, UnicodeError) as error:
             self._document = None
             self.parsed_data = None
-            self.source_notice.set_label(str(error))
+            self._set_notice(_('Failed to open Brewfile'), str(error))
             self.brewfile_stack.set_visible_child_name('content')
             return
         self.extra_entries_label.set_label('\n'.join(
             f'{kind}: {name}' for kind, name in self._document.extra_entries))
+        self.extra_entries_label.set_visible(bool(self._document.extra_entries))
         
         overall_start = time.perf_counter()
         self.brewfile_stack.set_visible_child_name('loading')
@@ -125,6 +127,10 @@ class TavernBrewfilePage(Adw.Bin):
         
         thread = threading.Thread(target=load_and_log, daemon=True)
         thread.start()
+
+    def _set_notice(self, title, text):
+        self.source_notice.set_title(title)
+        self.source_notice.set_subtitle(text)
 
     def _process_taps(self):
         """Render declarations only. Reading a file must never add its taps."""
@@ -392,7 +398,7 @@ class TavernBrewfilePage(Adw.Bin):
                 return Package(data=appstream, pkg_type='flatpak')
             else:
                 with self._flatpak_error_lock:
-                    self._flatpak_errors[app_id] = 'Metadata not found on Flathub for this app ID.'
+                    self._flatpak_errors[app_id] = _('Metadata not found on Flathub for this app ID.')
                 _log.warning('Flathub API returned empty result for flatpak %s (may not exist)', app_id)
         except Exception as e:
             with self._flatpak_error_lock:
@@ -405,7 +411,7 @@ class TavernBrewfilePage(Adw.Bin):
             data={
                 'id': app_id,
                 'name': app_id,
-                'summary': 'Flatpak application from Brewfile',
+                'summary': _('Flatpak application from Brewfile'),
                 'urls': {'homepage': f'https://flathub.org/apps/{app_id}'},
             },
             pkg_type='flatpak',
@@ -439,7 +445,7 @@ class TavernBrewfilePage(Adw.Bin):
             else:
                 if pkg_type == 'cask':
                     with self._cask_error_lock:
-                        self._cask_errors[name] = 'Cask metadata not found from Homebrew API.'
+                        self._cask_errors[name] = _('Cask metadata not found from Homebrew API.')
                 _log.warning('Package %s returned no info (may not exist or be from unfetched tap)', name)
         except Exception as e:
             if pkg_type == 'cask':
@@ -451,7 +457,7 @@ class TavernBrewfilePage(Adw.Bin):
         _log.info('Creating fallback package for %s (from Brewfile)', name)
         fallback_data = {
             'name': name,
-            'desc': 'Package from Brewfile (details not available)',
+            'desc': _('Package from Brewfile (details not available)'),
             'homepage': 'https://brew.sh',  # Generic Homebrew link
         }
         if pkg_type == 'cask':
@@ -459,7 +465,7 @@ class TavernBrewfilePage(Adw.Bin):
                 'token': name,
                 'full_token': name,
                 'name': [name],
-                'desc': 'Cask from Brewfile (details not available)',
+                'desc': _('Cask from Brewfile (details not available)'),
                 'homepage': 'https://brew.sh',
                 'version': '',
             }
@@ -493,13 +499,13 @@ class TavernBrewfilePage(Adw.Bin):
         if pkg:
             self.emit('install-requested', pkg)
 
-    def _show_source(self, _button):
+    def _show_source(self, _row):
         if self._document is not None:
             show_command(self.get_root(), _('Complete Brewfile'),
                          _('The tiles do not evaluate Ruby conditions. This is the full source.'),
                          text=self._document.source)
 
-    def _show_dependencies(self, _button):
+    def _show_dependencies(self, _row):
         document = self._document
         if document is None:
             return

@@ -36,25 +36,54 @@ template $TavernBrewfilePage: Adw.Bin {
               margin-top: 12;
               margin-bottom: 40;
 
-              /* Taps Section */
-              Label source_notice {
-                label: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
-                wrap: true;
-                xalign: 0;
+              /* What the page shows, and the reviews of the file */
+              ListBox {
+                selection-mode: none;
+
+                styles ["boxed-list"]
+
+                Adw.ActionRow source_notice {
+                  title: _("Preview Only");
+                  subtitle: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
+                  use-markup: false;
+
+                  [prefix]
+                  Image {
+                    icon-name: "dialog-information-symbolic";
+                  }
+                }
+
+                Adw.ActionRow source_row {
+                  title: _("View Complete Brewfile");
+                  activatable: true;
+
+                  [suffix]
+                  Image {
+                    icon-name: "go-next-symbolic";
+                    accessible-role: presentation;
+                  }
+                }
+
+                Adw.ActionRow deps_row {
+                  title: _("Review Brewfile Dependencies…");
+                  activatable: true;
+
+                  [suffix]
+                  Image {
+                    icon-name: "go-next-symbolic";
+                    accessible-role: presentation;
+                  }
+                }
               }
-              Button source_button {
-                label: _("View Complete Brewfile");
-                halign: start;
-              }
-              Button deps_button {
-                label: _("Review Brewfile Dependencies…");
-                halign: start;
-              }
+
               Label extra_entries_label {
+                visible: false;
                 wrap: true;
                 xalign: 0;
                 selectable: true;
               }
+
+              /* Taps Section */
               Box taps_section {
                 orientation: vertical;
                 spacing: 8;

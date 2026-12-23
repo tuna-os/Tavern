@@ -344,17 +344,20 @@ class TestTaskManager:
 
 
 
-# ─── TaskOperation labels ───────────────────────────────────────────────────
+# ─── TaskOperation titles ───────────────────────────────────────────────────
 
 class TestTaskOperation:
-    def test_install_label(self):
-        assert TaskOperation.label(TaskOperation.INSTALL) == 'Installing'
+    def test_install_title(self):
+        assert TaskOperation.title(TaskOperation.INSTALL, 'fd') == 'Installing fd'
 
-    def test_remove_label(self):
-        assert TaskOperation.label(TaskOperation.REMOVE) == 'Removing'
+    def test_remove_title(self):
+        assert TaskOperation.title(TaskOperation.REMOVE, 'fd') == 'Removing fd'
 
-    def test_upgrade_label(self):
-        assert TaskOperation.label(TaskOperation.UPGRADE) == 'Upgrading'
+    def test_upgrade_title(self):
+        assert TaskOperation.title(TaskOperation.UPGRADE, 'fd') == 'Upgrading fd'
 
-    def test_unknown_label(self):
-        assert TaskOperation.label('rebuild') == 'Rebuild'
+    def test_unknown_operation_has_a_fallback_title(self):
+        """submit() and submit_many() take any operation, so its title must not raise."""
+        packages = [Package({'name': name}, 'formula') for name in ('fd', 'jq')]
+        assert Task(packages[0], 'rebuild').title == 'Rebuild fd'
+        assert Task(packages[0], 'rebuild', packages=packages).title == 'Rebuild 2 packages'

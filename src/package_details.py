@@ -21,6 +21,7 @@ from .logging_util import get_logger
 from .screenshot_lightbox import TavernScreenshotLightbox
 from .asset_loader import AssetLoaderController
 from .external_links import open_web_link
+from .package_tile import package_type_label
 from .readme_renderer import ReadmeRenderer, is_external_link_allowed
 from .task_binding import PackageTaskBinder
 
@@ -62,7 +63,7 @@ class TavernPackageDetails(Adw.NavigationPage):
     installs_row = Gtk.Template.Child()
     installs_stack = Gtk.Template.Child()
     installs_label = Gtk.Template.Child()
-    error_label = Gtk.Template.Child()
+    error_banner = Gtk.Template.Child()
     detail_progress_bar = Gtk.Template.Child()
     screenshot_bin = Gtk.Template.Child()
     screenshot_button = Gtk.Template.Child()
@@ -98,6 +99,8 @@ class TavernPackageDetails(Adw.NavigationPage):
         self.install_button.connect('clicked', self._on_install_clicked)
         self.remove_button.connect('clicked', self._on_remove_clicked)
         self.update_button.connect('clicked', self._on_update_clicked)
+        self.error_banner.connect(
+            'button-clicked', lambda banner: banner.set_revealed(False))
         # pin_button is added in newer templates only; gracefully fall back to None
         # if the bundled .ui hasn't been rebuilt yet.
         self.pin_button = self.get_template_child(TavernPackageDetails, 'pin_button')
@@ -142,7 +145,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         self._readme_text = None
         
         self.detail_name.set_label(package.name)
-        self.detail_desc.set_label(package.description or 'No description available.')
+        self.detail_desc.set_label(package.description or _('No description available.'))
         _log.debug('Setting description: %s', package.description[:50] if package.description else 'None')
 
         if package.display_name and package.display_name != package.name:
@@ -154,13 +157,13 @@ class TavernPackageDetails(Adw.NavigationPage):
             self.detail_type_badge.add_css_class('font-badge')
             self._build_font_preview(package)
         else:
-            self.detail_type_badge.set_label(package.pkg_type)
+            self.detail_type_badge.set_label(package_type_label(package.pkg_type))
             if package.pkg_type == 'cask':
                 self.detail_type_badge.add_css_class('cask-badge')
             self.font_preview_bin.set_visible(False)
 
         _log.debug('Setting version_label: %s', package.version or 'Unknown')
-        self.version_label.set_label(package.version or 'Unknown')
+        self.version_label.set_label(package.version or _('Unknown'))
 
         if package.license_:
             _log.debug('Setting license: %s', package.license_)
@@ -246,7 +249,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         else:
             hint = Gtk.Label(
                 xalign=0.0, wrap=True,
-                label='Install this font to see a live preview.')
+                label=_('Install this font to see a live preview.'))
             hint.add_css_class('dim-label')
             self.font_preview_box.append(hint)
 
@@ -354,7 +357,8 @@ class TavernPackageDetails(Adw.NavigationPage):
                 self.pin_button.set_active(is_pinned)
                 self.pin_button.handler_unblock(self._pin_handler_id)
                 self.pin_button.set_tooltip_text(
-                    'Unpin (allow upgrades)' if is_pinned else 'Pin this version (prevent upgrades)'
+                    _('Unpin (allow upgrades)') if is_pinned
+                    else _('Pin this version (prevent upgrades)')
                 )
                 self.pin_button.set_sensitive(not busy)
 
@@ -493,6 +497,7 @@ class TavernPackageDetails(Adw.NavigationPage):
         """Bind a Task — disable button + show slim progress bar; global bar handles overall feedback."""
         self._task = task
         self._update_buttons()
+        self.error_banner.set_revealed(False)
         self.detail_progress_bar.set_fraction(0.05)
         self.detail_progress_bar.set_visible(True)
         self._task_binder.bind(task)
@@ -510,10 +515,10 @@ class TavernPackageDetails(Adw.NavigationPage):
         if getattr(self._package, 'is_font', False):
             self._build_font_preview(self._package)
         if not success and task.error_detail:
-            self.error_label.set_label(task.error_detail)
-            self.error_label.set_visible(True)
+            self.error_banner.set_title(task.error_detail)
+            self.error_banner.set_revealed(True)
         else:
-            self.error_label.set_visible(False)
+            self.error_banner.set_revealed(False)
         self.emit('package-changed', self._package)
 
     def _on_page_hidden(self, page):

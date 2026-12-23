@@ -116,14 +116,15 @@ def test_package_details_workflows(tmp_path, monkeypatch, pixbuf):
     # Task finish (failed)
     details._task.error_detail = 'Untap error'
     details._on_task_finished(details._task, False)
-    assert details.error_label.get_label() == 'Untap error'
-    assert details.error_label.get_visible() is True
+    assert details.error_banner.get_title() == 'Untap error'
+    assert details.error_banner.get_revealed() is True
     
-    # Update click
+    # Update click: a new operation takes the old error away
     pkg_rg.installed = True
     details._update_buttons()
     details._on_update_clicked(None)
     assert details._task is not None
+    assert details.error_banner.get_revealed() is False
     details._on_task_finished(details._task, True)
     
     # Test row activations
@@ -165,6 +166,22 @@ def test_info_rows_are_action_rows_described_by_their_value():
         # The value is a suffix, so the row must point a screen reader to it.
         assert Gtk.test_accessible_has_relation(
             row, Gtk.AccessibleRelation.DESCRIBED_BY)
+
+
+def test_operation_error_is_a_banner_that_shows_brew_output_as_text():
+    details = TavernPackageDetails(
+        package=Package({'name': 'tool'}, 'formula'), backend=None, task_manager=None)
+    assert isinstance(details.error_banner, Adw.Banner)
+    assert not details.error_banner.get_use_markup()
+
+    task = Task(details._package, TaskOperation.INSTALL)
+    task.error_detail = 'Error: <a href="file:///etc">x</a> & y'
+    details._on_task_finished(task, False)
+    assert details.error_banner.get_revealed()
+    assert details.error_banner.get_title() == task.error_detail
+
+    details.error_banner.emit('button-clicked')
+    assert not details.error_banner.get_revealed()
 
 
 def test_remove_button_is_a_plain_pill_like_the_tile():

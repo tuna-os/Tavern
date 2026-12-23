@@ -245,8 +245,7 @@ class TavernWindow(Adw.ApplicationWindow):
     # ── Task manager signals ─────────────────────────────────────
     def _on_task_added(self, mgr, task):
         _log.info('Task added: %s', task.title)
-        op_label = task.title
-        self.toast_overlay.add_toast(_plain_toast(f'{op_label}…'))
+        self.toast_overlay.add_toast(_plain_toast(_('{task}…').format(task=task.title)))
 
     def _on_task_finished(self, mgr, task):
         _log.info('Task finished: %s  status=%s', task.title, task.status)
@@ -254,14 +253,14 @@ class TavernWindow(Adw.ApplicationWindow):
         from .task_manager import TaskStatus
         if pkg is None:
             self.toast_overlay.add_toast(_plain_toast(
-                task.title + ': ' + task.status_text))
+                _('{task}: {status}').format(task=task.title, status=task.status_text)))
             return
         if task.status == TaskStatus.COMPLETED:
-            verb = _('Installed') if task.operation == 'install' else (
-                _('Removed') if task.operation == 'uninstall' else _('Upgraded')
+            text = _('Installed: {name}') if task.operation == 'install' else (
+                _('Removed: {name}') if task.operation == 'uninstall' else _('Upgraded: {name}')
             )
             self.toast_overlay.add_toast(_plain_toast(
-                f'{verb}: {pkg.display_name or pkg.name}'
+                text.format(name=pkg.display_name or pkg.name)
             ))
         elif task.status == TaskStatus.FAILED:
             if task.ambiguous_taps:
@@ -278,7 +277,8 @@ class TavernWindow(Adw.ApplicationWindow):
     def _on_active_count_changed(self, mgr, pspec):
         count = mgr.active_count
         if count > 0:
-            self.task_button.set_tooltip_text(_('{count} task running').format(count=count) if count == 1 else _('{count} tasks running').format(count=count))
+            self.task_button.set_tooltip_text(gettext.ngettext(
+                '{count} task running', '{count} tasks running', count).format(count=count))
             self.task_indicator_stack.set_visible_child_name('active')
             self.task_count_label.set_label(str(count))
             self.task_count_label.set_visible(True)
@@ -330,7 +330,8 @@ class TavernWindow(Adw.ApplicationWindow):
         # outdated-changed is re-emitted several times during loading.
         if count > 0 and count != self._toasted_outdated_count:
             self._toasted_outdated_count = count
-            msg = _('{count} package can be updated').format(count=count) if count == 1 else _('{count} packages can be updated').format(count=count)
+            msg = gettext.ngettext(
+                '{count} package can be updated', '{count} packages can be updated', count).format(count=count)
             self.toast_overlay.add_toast(Adw.Toast.new(msg))
 
     def _on_backend_loading_changed(self, backend, _pspec):
@@ -568,7 +569,8 @@ class TavernWindow(Adw.ApplicationWindow):
             if os.path.abspath(brewfile_path) == abs_path:
                 _log.info('Brewfile already open: %s', abs_path)
                 self.main_stack.set_visible_child_name(page_name)
-                self.toast_overlay.add_toast(_plain_toast(_(f'Already viewing {os.path.basename(path)}')))
+                self.toast_overlay.add_toast(_plain_toast(
+                    _('Already viewing {name}').format(name=os.path.basename(path))))
                 return
         
         # Extract filename for tab title

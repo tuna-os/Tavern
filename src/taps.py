@@ -1,6 +1,7 @@
 # taps.py - Tap scanning, trust, and tap operations (mixin for BrewBackend)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
 import json
 import os
 import subprocess
@@ -19,6 +20,7 @@ from .brew_commands import tap_args, tap_info_args, trust_args
 from .brew_env import build_command as _brew_cmd
 
 _log = get_logger('taps')
+_ = gettext.gettext
 
 GITHUB_TAP_SEARCH_URL = (
     'https://api.github.com/search/repositories'
@@ -512,7 +514,7 @@ class TapsMixin:
                 break
         if not path:
             if callback:
-                GLib.idle_add(callback, False, f'Tap {tap_name} not installed')
+                GLib.idle_add(callback, False, _('Tap {tap} not installed').format(tap=tap_name))
             return
         try:
             r = subprocess.run(

@@ -1,9 +1,13 @@
 # package.py - Package model for formulae, casks, and flatpaks
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
 import sys
 
 from gi.repository import GObject
+
+_ = gettext.gettext
+ngettext = gettext.ngettext
 
 
 class Package(GObject.Object):
@@ -174,10 +178,14 @@ class Package(GObject.Object):
     def advisory_summary(self):
         count = len(self.vulnerabilities.get('open', []))
         if not count:
-            return 'No known advisories'
-        suffix = 'fix available' if self.vulnerability_fix_available else 'no fix reported'
-        label = 'advisory' if count == 1 else 'advisories'
-        return f'{count} known {label} — {suffix}'
+            return _('No known advisories')
+        if self.vulnerability_fix_available:
+            text = ngettext('{count} known advisory — fix available',
+                            '{count} known advisories — fix available', count)
+        else:
+            text = ngettext('{count} known advisory — no fix reported',
+                            '{count} known advisories — no fix reported', count)
+        return text.format(count=count)
 
     def supports_platform(self, platform=None):
         """Return whether Homebrew declares this package usable on *platform*.

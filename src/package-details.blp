@@ -10,6 +10,14 @@ template $TavernPackageDetails: Adw.NavigationPage {
       show-end-title-buttons: true;
     }
 
+    /* Shown only when an operation fails. The title is brew output, not markup. */
+    [top]
+    Adw.Banner error_banner {
+      use-markup: false;
+      button-label: _("Dismiss");
+      revealed: false;
+    }
+
     [top]
     ProgressBar detail_progress_bar {
       visible: false;
@@ -134,16 +142,6 @@ template $TavernPackageDetails: Adw.NavigationPage {
                   }
                 }
               }
-
-              /* Error label — only shown when an operation fails */
-              Label error_label {
-                xalign: 0.0;
-                wrap: true;
-                visible: false;
-                margin-top: 4;
-                styles ["caption", "error"]
-              }
-
 
               /* Screenshot (shown only when image is available) */
               Box font_preview_bin {

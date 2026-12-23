@@ -6,7 +6,9 @@ import threading
 
 from gi.repository import Adw, GLib, Gtk
 
-from .doctor import DoctorService, run_doctor, severity_groups, select_after_reload
+from .doctor import (
+    DoctorService, reported_errors, run_doctor, select_after_reload, severity_groups, without_progress,
+)
 from .external_links import web_link_button
 
 _ = gettext.gettext
@@ -116,13 +118,13 @@ class TavernDoctorPage(Adw.Bin):
                 self.sidebar_box.set_visible(False)
                 self.sidebar_separator.set_visible(False)
                 self.detail_placeholder.set_title(_('Ready to check'))
-            self.error_label.set_label(error)
-            self.error_label.set_visible(True)
+            self._show_error(without_progress(error))
             return False
 
         self._report = report
-        self.error_label.set_visible(bool(report.warnings))
-        self.error_label.set_label(report.warnings)
+        # The check completed, so its stderr is mostly progress text. All of it
+        # stays in the raw output.
+        self._show_error(reported_errors(report.warnings))
         self.status_label.set_label(_('Warnings found') if report.issues else _('No problems found'))
         if report.tier is not None:
             self.status_label.set_label(self.status_label.get_label() + ' — ' +
@@ -133,6 +135,10 @@ class TavernDoctorPage(Adw.Bin):
         self._update_fix_all_banner(report)
         self._build_list(report)
         return False
+
+    def _show_error(self, text):
+        self.error_label.set_label(text)
+        self.error_label.set_visible(bool(text))
 
     def _build_list(self, report):
         """Rebuild the grouped list and revalidate the selection.
@@ -356,10 +362,10 @@ class TavernDoctorPage(Adw.Bin):
         if not hasattr(self, 'fix_all_banner') or self.fix_all_banner is None:
             return
         runnable_count = sum(1 for issue in report.issues if issue.is_runnable) if report else 0
-        if runnable_count == 1:
-            self.fix_all_banner.set_title(_('1 issue can be fixed automatically'))
-        elif runnable_count > 1:
-            self.fix_all_banner.set_title(_('{count} issues can be fixed automatically').format(count=runnable_count))
+        if runnable_count:
+            self.fix_all_banner.set_title(gettext.ngettext(
+                '{count} issue can be fixed automatically',
+                '{count} issues can be fixed automatically', runnable_count).format(count=runnable_count))
         self.fix_all_banner.set_revealed(runnable_count > 0 and self._task_manager is not None)
 
     def _on_fix_all_clicked(self, _banner):

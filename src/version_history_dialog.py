@@ -38,7 +38,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         self._current_selection = None
 
         # Set a default title
-        self.set_title('Version History')
+        self.set_title(_('Version History'))
 
         # Build UI programmatically
         self._build_ui()
@@ -51,7 +51,8 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
 
         if package:
             _log.debug('Opening version history for %s (%s)', package.name, package.pkg_type)
-            self.set_title(f'Version History: {package.display_name or package.name}')
+            self.set_title(_('Version History: {name}').format(
+                name=package.display_name or package.name))
             self._load_version_history()
 
     def _build_ui(self):
@@ -199,7 +200,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
     def _populate_versions(self, history):
         """Populate versions list from history data."""
         if not history:
-            self._show_error('No version history available')
+            self._show_error(_('No version history available'))
             return
 
         _log.info('Loaded %d versions for %s', len(history), self._package.name)
@@ -213,7 +214,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
 
         # Add version rows
         for idx, version_info in enumerate(history):
-            version = version_info.get('version', 'Unknown')
+            version = version_info.get('version', _('Unknown'))
             date = version_info.get('date', '')
 
             row = Gtk.ListBoxRow()
@@ -277,7 +278,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
 
         self._current_selection = row
         version_info = row.version_info
-        changelog = version_info.get('changelog', 'No changelog available.')
+        changelog = version_info.get('changelog', _('No changelog available.'))
 
         if self._changelog_webview is not None:
             try:
