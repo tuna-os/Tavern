@@ -57,7 +57,7 @@ On Ubuntu, install the same dependencies as CI:
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-gi python3-gi-cairo python3-pip \
-  gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 \
+  gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-gly-2 \
   libglib2.0-dev-bin libxml2-utils blueprint-compiler xvfb dbus-x11
 /usr/bin/python3 -m pip install --break-system-packages -r requirements-test.txt
 ```

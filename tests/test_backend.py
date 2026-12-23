@@ -1025,6 +1025,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                pass
             def write(self, data):
                 pass
             def close(self):
@@ -1037,7 +1039,8 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale', lambda *args, **kwargs: MockLoader().get_pixbuf())
+        # The payload is not a real image, so its size cannot be read.
+        monkeypatch.setattr('tavern.media._PIXBUF_USES_GLYCIN', False)
 
         # Mock urllib.request.urlopen to return dummy image data
         class MockResponse:
@@ -1131,6 +1134,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                pass
             def write(self, data):
                 pass
             def close(self):
@@ -1143,7 +1148,8 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale', lambda *args, **kwargs: MockLoader().get_pixbuf())
+        # The payload is not a real image, so its size cannot be read.
+        monkeypatch.setattr('tavern.media._PIXBUF_USES_GLYCIN', False)
 
         # Mock urlopen
         class MockResponse:
