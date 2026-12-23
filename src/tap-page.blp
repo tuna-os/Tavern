@@ -10,8 +10,8 @@ template $TavernTapPage: Adw.Bin {
       condition ("max-width: 600sp")
 
       setters {
-        tap_sidebar.visible: false;
-        tap_sidebar_separator.visible: false;
+        tap_split_view.collapsed: true;
+        tap_picker_bar.visible: true;
         packages_flow.max-children-per-line: 2;
         content_box.margin-start: 8;
         content_box.margin-end: 8;
@@ -43,13 +43,13 @@ template $TavernTapPage: Adw.Bin {
       StackPage {
         name: "content";
 
-        child: Box {
-          orientation: horizontal;
+        child: Adw.OverlaySplitView tap_split_view {
+          min-sidebar-width: 240;
+          max-sidebar-width: 240;
 
           /* ── Tap Sidebar ── */
-          Box tap_sidebar {
+          sidebar: Box {
             orientation: vertical;
-            width-request: 240;
 
             Box {
               orientation: horizontal;
@@ -103,80 +103,98 @@ template $TavernTapPage: Adw.Bin {
                 styles ["navigation-sidebar"]
               };
             }
-          }
-
-          Separator tap_sidebar_separator {
-            orientation: vertical;
-          }
+          };
 
           /* ── Package Content ── */
-          Stack tap_content_stack {
-            hexpand: true;
-            vexpand: true;
-            transition-type: crossfade;
+          content: Box {
+            orientation: vertical;
 
-            StackPage {
-              name: "select";
+            /* Opens the tap list where it does not fit beside the packages */
+            Box tap_picker_bar {
+              visible: false;
+              margin-start: 8;
+              margin-end: 8;
+              margin-top: 6;
+              margin-bottom: 6;
 
-              child: Adw.StatusPage {
-                icon-name: "view-grid-symbolic";
-                title: _("Select a Tap");
-                description: _("Choose a tap from the sidebar to browse its packages.");
-              };
+              ToggleButton show_taps_button {
+                active: bind tap_split_view.show-sidebar bidirectional;
+
+                child: Adw.ButtonContent {
+                  icon-name: "sidebar-show-symbolic";
+                  label: _("Choose Tap");
+                };
+              }
             }
 
-            StackPage {
-              name: "packages";
+            Stack tap_content_stack {
+              hexpand: true;
+              vexpand: true;
+              transition-type: crossfade;
 
-              child: ScrolledWindow {
-                hscrollbar-policy: never;
-                vexpand: true;
+              StackPage {
+                name: "select";
 
-                child: Adw.Clamp {
-                  maximum-size: 1200;
-                  tightening-threshold: 1100;
+                child: Adw.StatusPage {
+                  icon-name: "view-grid-symbolic";
+                  title: _("Select a Tap");
+                  description: _("Choose a tap from the list to browse its packages.");
+                };
+              }
 
-                  child: Box content_box {
-                    orientation: vertical;
-                    spacing: 18;
-                    margin-start: 24;
-                    margin-end: 24;
-                    margin-top: 12;
-                    margin-bottom: 40;
+              StackPage {
+                name: "packages";
 
-                    Box {
+                child: ScrolledWindow {
+                  hscrollbar-policy: never;
+                  vexpand: true;
+
+                  child: Adw.Clamp {
+                    maximum-size: 1200;
+                    tightening-threshold: 1100;
+
+                    child: Box content_box {
                       orientation: vertical;
-                      spacing: 4;
+                      spacing: 18;
+                      margin-start: 24;
+                      margin-end: 24;
+                      margin-top: 12;
+                      margin-bottom: 40;
 
-                      Label tap_name_label {
-                        xalign: 0.0;
-                        margin-start: 4;
-                        ellipsize: end;
+                      Box {
+                        orientation: vertical;
+                        spacing: 4;
 
-                        styles ["title-2"]
+                        Label tap_name_label {
+                          xalign: 0.0;
+                          margin-start: 4;
+                          ellipsize: end;
+
+                          styles ["title-2"]
+                        }
+
+                        Label tap_count_label {
+                          xalign: 0.0;
+                          margin-start: 4;
+
+                          styles ["dim-label"]
+                        }
                       }
 
-                      Label tap_count_label {
-                        xalign: 0.0;
-                        margin-start: 4;
-
-                        styles ["dim-label"]
+                      FlowBox packages_flow {
+                        homogeneous: true;
+                        min-children-per-line: 1;
+                        max-children-per-line: 3;
+                        column-spacing: 8;
+                        row-spacing: 8;
+                        selection-mode: none;
                       }
-                    }
-
-                    FlowBox packages_flow {
-                      homogeneous: true;
-                      min-children-per-line: 1;
-                      max-children-per-line: 3;
-                      column-spacing: 8;
-                      row-spacing: 8;
-                      selection-mode: none;
-                    }
+                    };
                   };
                 };
-              };
+              }
             }
-          }
+          };
         };
       }
     };

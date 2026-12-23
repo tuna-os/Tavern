@@ -244,6 +244,8 @@
 
 /* ===== Inline progress bar on tiles ===== */
 .task-inline-progress trough {
+  /* Adwaita's 150px minimum widened every tile, also while the bar is hidden. */
+  min-width: 0;
   border-radius: 999px;
   min-height: 5px;
   background-color: alpha(@window_fg_color, 0.10);

@@ -24,410 +24,425 @@ template $TavernPackageDetails: Adw.NavigationPage {
       styles ["osd"]
     }
 
-    content: Stack details_stack {
-      transition-type: crossfade;
+    content: Adw.BreakpointBin {
+      width-request: 360;
+      height-request: 300;
 
-      StackPage {
-        name: "loading";
+      Adw.Breakpoint {
+        condition ("max-width: 480sp")
 
-        child: Adw.StatusPage loading_page {
-          title: _("Loading…");
-        };
+        setters {
+          header_box.orientation: vertical;
+          content_box.margin-start: 8;
+          content_box.margin-end: 8;
+        }
       }
 
-      StackPage {
-        name: "content";
+      child: Stack details_stack {
+        transition-type: crossfade;
 
-        child: ScrolledWindow {
-          hscrollbar-policy: never;
+        StackPage {
+          name: "loading";
 
-          child: Adw.Clamp {
-            maximum-size: 720;
-            tightening-threshold: 680;
+          child: Adw.StatusPage loading_page {
+            title: _("Loading…");
+          };
+        }
 
-            child: Box {
-              orientation: vertical;
-              spacing: 18;
-              margin-start: 24;
-              margin-end: 24;
-              margin-top: 18;
-              margin-bottom: 36;
+        StackPage {
+          name: "content";
 
-              /* Header: icon, name, description, buttons */
-              Box header_box {
-                orientation: horizontal;
+          child: ScrolledWindow {
+            hscrollbar-policy: never;
+
+            child: Adw.Clamp {
+              maximum-size: 720;
+              tightening-threshold: 680;
+
+              child: Box content_box {
+                orientation: vertical;
                 spacing: 18;
+                margin-start: 24;
+                margin-end: 24;
+                margin-top: 18;
+                margin-bottom: 36;
 
-                /* App Icon */
-                Box {
-                  valign: start;
+                /* Header: icon, name, description, buttons */
+                Box header_box {
+                  orientation: horizontal;
+                  spacing: 18;
 
-                  Image detail_icon {
-                    pixel-size: 96;
-                    icon-name: "package-x-generic-symbolic";
+                  /* App Icon */
+                  Box {
                     valign: start;
 
-                    styles ["dim-label"]
+                    Image detail_icon {
+                      pixel-size: 96;
+                      icon-name: "package-x-generic-symbolic";
+                      valign: start;
+
+                      styles ["dim-label"]
+                    }
+                  }
+
+                  /* Name / desc / actions */
+                  Box {
+                    orientation: vertical;
+                    spacing: 8;
+                    hexpand: true;
+                    valign: start;
+
+                    Box name_type_box {
+                      orientation: horizontal;
+                      spacing: 8;
+
+                      Label detail_name {
+                        xalign: 0.0;
+                        wrap: true;
+                        hexpand: true;
+                        styles ["title-1"]
+                      }
+
+                      Label detail_type_badge {
+                        valign: center;
+                        styles ["caption", "badge", "type-badge"]
+                      }
+                    }
+
+                    Label detail_display_name {
+                      xalign: 0.0;
+                      visible: false;
+                      styles ["title-4", "dim-label"]
+                    }
+
+                    Label detail_desc {
+                      xalign: 0.0;
+                      wrap: true;
+                      styles []
+                    }
+
+                    Box action_box {
+                      orientation: horizontal;
+                      spacing: 8;
+                      margin-top: 4;
+
+                      Button install_button {
+                        label: _("Install");
+                        styles ["suggested-action", "pill"]
+                      }
+
+                      Button remove_button {
+                        label: _("Remove");
+                        visible: false;
+                        styles ["pill"]
+                      }
+
+                      Button update_button {
+                        label: _("Update");
+                        visible: false;
+                        styles ["suggested-action", "pill"]
+                      }
+
+                      ToggleButton pin_button {
+                        icon-name: "view-pin-symbolic";
+                        tooltip-text: _("Pin this version (prevent upgrades)");
+                        visible: false;
+                        styles ["pill"]
+
+                        accessibility {
+                          label: _("Pin this version");
+                        }
+                      }
+                    }
                   }
                 }
 
-                /* Name / desc / actions */
+                /* Screenshot (shown only when image is available) */
+                Box font_preview_bin {
+                  visible: false;
+                  orientation: vertical;
+                  spacing: 12;
+
+                  Label {
+                    label: _("Font Preview");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  Box font_preview_box {
+                    orientation: vertical;
+                    spacing: 8;
+                    styles ["card", "font-preview-card"]
+                  }
+                }
+
+                Adw.Bin screenshot_bin {
+                  visible: false;
+                  overflow: hidden;
+                  styles ["card", "clickable-screenshot"]
+
+                  child: Button screenshot_button {
+                    styles ["flat"]
+                    child: Picture screenshot_picture {
+                      can-shrink: true;
+                      content-fit: contain;
+                      height-request: 300;
+                    };
+                  };
+                }
+
+                Separator {}
+
+                /* Metadata rows */
                 Box {
                   orientation: vertical;
                   spacing: 8;
-                  hexpand: true;
-                  valign: start;
 
-                  Box name_type_box {
-                    orientation: horizontal;
-                    spacing: 8;
-
-                    Label detail_name {
-                      xalign: 0.0;
-                      wrap: true;
-                      hexpand: true;
-                      styles ["title-1"]
-                    }
-
-                    Label detail_type_badge {
-                      valign: center;
-                      styles ["caption", "badge", "type-badge"]
-                    }
-                  }
-
-                  Label detail_display_name {
+                  Label {
+                    label: _("Package Info");
                     xalign: 0.0;
-                    visible: false;
-                    styles ["title-4", "dim-label"]
+                    styles ["title-2"]
                   }
 
-                  Label detail_desc {
-                    xalign: 0.0;
-                    wrap: true;
-                    styles []
-                  }
+                  ListBox info_listbox {
+                    selection-mode: none;
+                    styles ["boxed-list"]
 
-                  Box action_box {
-                    orientation: horizontal;
-                    spacing: 8;
-                    margin-top: 4;
-
-                    Button install_button {
-                      label: _("Install");
-                      styles ["suggested-action", "pill"]
-                    }
-
-                    Button remove_button {
-                      label: _("Remove");
-                      visible: false;
-                      styles ["pill"]
-                    }
-
-                    Button update_button {
-                      label: _("Update");
-                      visible: false;
-                      styles ["suggested-action", "pill"]
-                    }
-
-                    ToggleButton pin_button {
-                      icon-name: "view-pin-symbolic";
-                      tooltip-text: _("Pin this version (prevent upgrades)");
-                      visible: false;
-                      styles ["pill"]
+                    Adw.ActionRow version_row {
+                      title: _("Version");
+                      activatable: true;
 
                       accessibility {
-                        label: _("Pin this version");
+                        described-by: version_label;
+                      }
+
+                      [suffix]
+                      Label version_label {
+                        xalign: 1.0;
+                        styles ["dim-label"]
+                      }
+
+                      [suffix]
+                      Image {
+                        icon-name: "go-next-symbolic";
+                        styles ["dim-label"]
+                      }
+                    }
+
+                    Adw.ActionRow license_row {
+                      title: _("License");
+                      activatable: false;
+                      visible: false;
+
+                      accessibility {
+                        described-by: license_label;
+                      }
+
+                      [suffix]
+                      Label license_label {
+                        xalign: 1.0;
+                        ellipsize: end;
+                        max-width-chars: 30;
+                        styles ["dim-label"]
+                      }
+                    }
+
+                    Adw.ActionRow security_row {
+                      title: _("Security");
+                      activatable: false;
+                      visible: false;
+
+                      accessibility {
+                        described-by: security_label;
+                      }
+
+                      [prefix]
+                      Image {
+                        icon-name: "security-low-symbolic";
+                        styles ["warning"]
+                      }
+
+                      [suffix]
+                      Label security_label {
+                        xalign: 1.0;
+                        wrap: true;
+                        wrap-mode: word_char;
+                        selectable: true;
+                        max-width-chars: 36;
+                        styles ["warning"]
+                      }
+                    }
+
+                    Adw.ActionRow homepage_row {
+                      title: _("Homepage");
+                      activatable: true;
+
+                      accessibility {
+                        described-by: homepage_label;
+                      }
+
+                      [suffix]
+                      Label homepage_label {
+                        xalign: 1.0;
+                        wrap: true;
+                        wrap-mode: word_char;
+                        selectable: true;
+                        max-width-chars: 36;
+                        styles ["dim-label"]
+                      }
+                    }
+
+                    Adw.ActionRow installs_row {
+                      title: _("Installs (90 days)");
+                      activatable: true;
+
+                      accessibility {
+                        described-by: installs_label;
+                      }
+
+                      [suffix]
+                      Stack installs_stack {
+                        StackPage {
+                          name: "spinner";
+                          child: Spinner installs_spinner {
+                            spinning: true;
+                          };
+                        }
+
+                        StackPage {
+                          name: "label";
+                          child: Label installs_label {
+                            xalign: 1.0;
+                            styles ["dim-label"]
+                          };
+                        }
+                      }
+
+                      [suffix]
+                      Image {
+                        icon-name: "go-next-symbolic";
+                        styles ["dim-label"]
                       }
                     }
                   }
                 }
-              }
 
-              /* Screenshot (shown only when image is available) */
-              Box font_preview_bin {
-                visible: false;
-                orientation: vertical;
-                spacing: 12;
-
-                Label {
-                  label: _("Font Preview");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                Box font_preview_box {
+                /* README section — hidden until content is fetched */
+                Box readme_bin {
                   orientation: vertical;
                   spacing: 8;
-                  styles ["card", "font-preview-card"]
-                }
-              }
+                  visible: false;
 
-              Adw.Bin screenshot_bin {
-                visible: false;
-                overflow: hidden;
-                styles ["card", "clickable-screenshot"]
+                  Separator {}
 
-                child: Button screenshot_button {
-                  styles ["flat"]
-                  child: Picture screenshot_picture {
-                    can-shrink: true;
-                    content-fit: contain;
-                    height-request: 300;
-                  };
-                };
-              }
-
-              Separator {}
-
-              /* Metadata rows */
-              Box {
-                orientation: vertical;
-                spacing: 8;
-
-                Label {
-                  label: _("Package Info");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                ListBox info_listbox {
-                  selection-mode: none;
-                  styles ["boxed-list"]
-
-                  Adw.ActionRow version_row {
-                    title: _("Version");
-                    activatable: true;
-
-                    accessibility {
-                      described-by: version_label;
-                    }
-
-                    [suffix]
-                    Label version_label {
-                      xalign: 1.0;
-                      styles ["dim-label"]
-                    }
-
-                    [suffix]
-                    Image {
-                      icon-name: "go-next-symbolic";
-                      styles ["dim-label"]
-                    }
+                  Label {
+                    label: _("README");
+                    xalign: 0.0;
+                    styles ["title-2"]
                   }
 
-                  Adw.ActionRow license_row {
-                    title: _("License");
-                    activatable: false;
-                    visible: false;
+                  /* Preview mode: truncated text + fade overlay */
+                  Overlay readme_overlay {
+                    styles ["readme-container"]
 
-                    accessibility {
-                      described-by: license_label;
-                    }
+                    /* Base: preview text label, clipped */
+                    Box readme_preview_box {
+                      orientation: vertical;
+                      margin-start: 18;
+                      margin-end: 18;
+                      margin-top: 18;
+                      margin-bottom: 18;
 
-                    [suffix]
-                    Label license_label {
-                      xalign: 1.0;
-                      ellipsize: end;
-                      max-width-chars: 30;
-                      styles ["dim-label"]
-                    }
-                  }
-
-                  Adw.ActionRow security_row {
-                    title: _("Security");
-                    activatable: false;
-                    visible: false;
-
-                    accessibility {
-                      described-by: security_label;
-                    }
-
-                    [prefix]
-                    Image {
-                      icon-name: "security-low-symbolic";
-                      styles ["warning"]
-                    }
-
-                    [suffix]
-                    Label security_label {
-                      xalign: 1.0;
-                      wrap: true;
-                      wrap-mode: word_char;
-                      selectable: true;
-                      max-width-chars: 36;
-                      styles ["warning"]
-                    }
-                  }
-
-                  Adw.ActionRow homepage_row {
-                    title: _("Homepage");
-                    activatable: true;
-
-                    accessibility {
-                      described-by: homepage_label;
-                    }
-
-                    [suffix]
-                    Label homepage_label {
-                      xalign: 1.0;
-                      wrap: true;
-                      wrap-mode: word_char;
-                      selectable: true;
-                      max-width-chars: 36;
-                      styles ["dim-label"]
-                    }
-                  }
-
-                  Adw.ActionRow installs_row {
-                    title: _("Installs (90 days)");
-                    activatable: true;
-
-                    accessibility {
-                      described-by: installs_label;
-                    }
-
-                    [suffix]
-                    Stack installs_stack {
-                      StackPage {
-                        name: "spinner";
-                        child: Spinner installs_spinner {
-                          spinning: true;
-                        };
-                      }
-
-                      StackPage {
-                        name: "label";
-                        child: Label installs_label {
-                          xalign: 1.0;
-                          styles ["dim-label"]
-                        };
+                      Label readme_preview_label {
+                        xalign: 0.0;
+                        wrap: true;
+                        wrap-mode: word_char;
+                        lines: 6;
+                        ellipsize: none;
+                        styles ["caption", "readme-preview-text"]
                       }
                     }
 
-                    [suffix]
-                    Image {
-                      icon-name: "go-next-symbolic";
-                      styles ["dim-label"]
-                    }
-                  }
-                }
-              }
-
-              /* README section — hidden until content is fetched */
-              Box readme_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-
-                Separator {}
-
-                Label {
-                  label: _("README");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                /* Preview mode: truncated text + fade overlay */
-                Overlay readme_overlay {
-                  styles ["readme-container"]
-
-                  /* Base: preview text label, clipped */
-                  Box readme_preview_box {
-                    orientation: vertical;
-                    margin-start: 18;
-                    margin-end: 18;
-                    margin-top: 18;
-                    margin-bottom: 18;
-
-                    Label readme_preview_label {
-                      xalign: 0.0;
-                      wrap: true;
-                      wrap-mode: word_char;
-                      lines: 6;
-                      ellipsize: none;
-                      styles ["caption", "readme-preview-text"]
-                    }
-                  }
-
-                  /* Gradient fade + "Read More" overlay */
-                  [overlay]
-                  Box readme_fade_overlay {
-                    orientation: vertical;
-                    valign: end;
-                    hexpand: true;
-                    styles ["readme-fade-overlay"]
-
-                    Box {
-                      halign: center;
+                    /* Gradient fade + "Read More" overlay */
+                    [overlay]
+                    Box readme_fade_overlay {
+                      orientation: vertical;
                       valign: end;
-                      margin-bottom: 12;
+                      hexpand: true;
+                      styles ["readme-fade-overlay"]
 
-                      Button show_readme_button {
-                        label: _("Read More");
-                        styles ["pill", "readme-read-more-btn"]
-                        clicked => $on_show_readme_clicked();
+                      Box {
+                        halign: center;
+                        valign: end;
+                        margin-bottom: 12;
+
+                        Button show_readme_button {
+                          label: _("Read More");
+                          styles ["pill", "readme-read-more-btn"]
+                          clicked => $on_show_readme_clicked();
+                        }
                       }
                     }
                   }
                 }
-              }
 
-              /* Other Versions section */
-              Box variants_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-                margin-top: 18;
+                /* Other Versions section */
+                Box variants_bin {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+                  margin-top: 18;
 
-                Separator {}
+                  Separator {}
 
-                Label {
-                  label: _("Other Versions");
-                  xalign: 0.0;
-                  styles ["title-2"]
+                  Label {
+                    label: _("Other Versions");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  FlowBox variants_flow {
+                    homogeneous: true;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    margin-bottom: 18;
+                    selection-mode: none;
+                  }
                 }
 
-                FlowBox variants_flow {
-                  homogeneous: true;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  margin-bottom: 18;
-                  selection-mode: none;
+                /* Related Packages section */
+                Box related_bin {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+                  margin-top: 18;
+
+                  Separator {}
+
+                  Label {
+                    label: _("Related Packages");
+                    xalign: 0.0;
+                    styles ["title-2"]
+                  }
+
+                  FlowBox related_flow {
+                    homogeneous: true;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    margin-bottom: 18;
+                    selection-mode: none;
+                  }
                 }
-              }
 
-              /* Related Packages section */
-              Box related_bin {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-                margin-top: 18;
-
-                Separator {}
-
-                Label {
-                  label: _("Related Packages");
-                  xalign: 0.0;
-                  styles ["title-2"]
-                }
-
-                FlowBox related_flow {
-                  homogeneous: true;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  margin-bottom: 18;
-                  selection-mode: none;
-                }
-              }
-
+              };
             };
           };
-        };
-      }
+        }
+      };
     };
   };
 }

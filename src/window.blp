@@ -29,6 +29,8 @@ template $TavernWindow: Adw.ApplicationWindow {
             [title]
             Stack view_switcher_stack {
               transition-type: crossfade;
+              /* The hidden wide switcher must not set the window's minimum width */
+              hhomogeneous: false;
               visible-child-name: "switcher";
 
               StackPage {
