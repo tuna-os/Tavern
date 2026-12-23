@@ -566,6 +566,32 @@ def test_export_saves_the_report_after_the_user_accepts_the_notice(monkeypatch, 
     assert len(alerts) == 1
 
 
+def test_export_is_available_for_a_report_with_empty_raw_output(monkeypatch, tmp_path):
+    """`brew doctor` can succeed and print nothing; that is still a report."""
+    page = doctor_page.TavernDoctorPage()
+    report = parse_report('', 0)
+    page._complete(report, None)
+
+    assert page.export_button.get_sensitive()
+    assert not page.copy_button.get_sensitive()  # there is no text to copy
+
+    target = tmp_path / 'report.txt'
+    alerts, _saves = _export(monkeypatch, page, target)
+    alerts[0].emit('response', 'save')
+    expected = doctor.export_text(report).encode()
+    _iterate_until(lambda: target.exists() and target.read_bytes() == expected)
+
+
+def test_export_availability_follows_the_report_when_a_check_fails():
+    page = doctor_page.TavernDoctorPage()
+    page._complete(None, 'Timed out')
+    assert not page.export_button.get_sensitive()
+
+    page._complete(parse_report('', 0), None)
+    page._complete(None, 'Timed out')
+    assert page.export_button.get_sensitive()  # the previous report is still shown
+
+
 def test_export_cancelled_at_the_notice_opens_no_file_dialog(monkeypatch, tmp_path):
     page = doctor_page.TavernDoctorPage()
     page._complete(parse_report('Ready to brew', 0), None)

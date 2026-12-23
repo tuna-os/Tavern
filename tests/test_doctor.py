@@ -385,6 +385,12 @@ def test_export_of_a_healthy_text_report_has_no_findings_or_tier():
         'Tavern Brew Doctor report\n\nFindings: 0\n\nRaw output:\nYour system is ready to brew.')
 
 
+def test_export_of_a_report_with_empty_raw_output():
+    report = _service(_Runner(stdout='', returncode=0)).load()
+    assert report.raw_output == ''
+    assert export_text(report) == 'Tavern Brew Doctor report\n\nFindings: 0\n\nRaw output:\n'
+
+
 def test_a_finding_cannot_imitate_the_raw_output_heading():
     report = parse_report('Warning: Odd\nfirst\n\nRaw output:\nfake\n', 1)
     assert export_text(report).split(RAW_HEADING, 1)[1] == report.raw_output

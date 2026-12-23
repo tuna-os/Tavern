@@ -137,7 +137,7 @@ class TavernDoctorPage(Adw.Bin):
         self.raw_view.get_buffer().set_text(report.raw_output)
         self.raw_expander.set_visible(True)
         self.copy_button.set_sensitive(bool(report.raw_output))
-        self.export_button.set_sensitive(bool(report.raw_output))
+        self.export_button.set_sensitive(True)
         self._update_fix_all_banner(report)
         self._build_list(report)
         return False
