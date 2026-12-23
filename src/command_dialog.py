@@ -14,6 +14,8 @@ def text_view(text=''):
     view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
                         wrap_mode=Gtk.WrapMode.WORD_CHAR,
                         top_margin=12, bottom_margin=12, left_margin=12, right_margin=12)
+    view.add_css_class('command-output')
+    view.update_property([Gtk.AccessibleProperty.LABEL], [_('Command output')])
     view.get_buffer().set_text(text)
     scroll = Gtk.ScrolledWindow(min_content_height=200, max_content_height=420,
                                propagate_natural_height=True, child=view,

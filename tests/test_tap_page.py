@@ -57,6 +57,20 @@ def test_popular_tap_row_shows_github_text_as_text():
     assert _popular_tap_row('owner/tap', '').get_subtitle() == 'owner/tap'
 
 
+@requires_adw_spinner
+def test_add_tap_entry_is_labelled_by_its_visible_label(monkeypatch):
+    dialogs = []
+    monkeypatch.setattr(Adw.AlertDialog, 'present', lambda self, *_a: dialogs.append(self))
+    page = TavernTapPage()
+    page._backend = SimpleNamespace(fetch_popular_taps_async=lambda _done: None)
+    page._on_add_tap_clicked(None)
+
+    entry = dialogs[0].get_extra_child().get_last_child()
+    assert isinstance(entry, Gtk.Entry)
+    assert Gtk.test_accessible_has_relation(
+        entry, Gtk.AccessibleRelation.LABELLED_BY)
+
+
 def test_empty_trust_list_shows_sidebar_warning(monkeypatch):
     import tavern.taps as taps_mod
 

@@ -16,6 +16,7 @@ try:
 except Exception:
     WebKit = None
 
+from .loading_page import show_spinner
 from .logging_util import get_logger
 from .screenshot_lightbox import TavernScreenshotLightbox
 from .asset_loader import AssetLoaderController
@@ -41,6 +42,7 @@ class TavernPackageDetails(Adw.NavigationPage):
     }
 
     details_stack = Gtk.Template.Child()
+    loading_page = Gtk.Template.Child()
     detail_icon = Gtk.Template.Child()
     detail_name = Gtk.Template.Child()
     detail_display_name = Gtk.Template.Child()
@@ -81,6 +83,7 @@ class TavernPackageDetails(Adw.NavigationPage):
 
     def __init__(self, package=None, backend=None, task_manager=None, **kwargs):
         super().__init__(**kwargs)
+        show_spinner(self.loading_page)
         self._package = package
         self._backend = backend
         self._task_manager = task_manager

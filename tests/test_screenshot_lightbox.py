@@ -1,6 +1,8 @@
 # test_screenshot_lightbox.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from pathlib import Path
+
 import pytest
 from gi.repository import Gtk, Gdk, Adw, GdkPixbuf, GObject
 from tavern.screenshot_lightbox import TavernScreenshotLightbox
@@ -106,3 +108,13 @@ def test_lightbox_present_animation(paintable, monkeypatch):
     lightbox.set_opacity(0.5)
     lightbox.present_with_animation(MockParent())
     assert lightbox.get_opacity() == 1.0
+
+
+def test_lightbox_image_area_shows_keyboard_focus(paintable):
+    lightbox = TavernScreenshotLightbox(paintable)
+
+    # The scrolled window is a Tab stop, and GTK draws no focus ring on it.
+    assert lightbox.scroll.get_focusable()
+    assert lightbox.has_css_class('lightbox-overlay')
+    css = (Path(__file__).parents[1] / 'src' / 'style.css').read_text(encoding='utf-8')
+    assert '.lightbox-overlay scrolledwindow:focus-visible,' in css

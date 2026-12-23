@@ -12,6 +12,7 @@ from gi.repository import Adw, Gtk, Gio, GLib, GObject
 from .backend import BrewBackend
 from .backend_lifecycle import BackendLifecycle
 from .task_manager import TaskManager
+from .loading_page import show_spinner
 from .logging_util import get_logger
 from .page_factory import PageFactory
 from .deeplink_router import DeepLinkRouter
@@ -56,7 +57,7 @@ class TavernWindow(Adw.ApplicationWindow):
     task_indicator_stack = Gtk.Template.Child()
     task_count_label = Gtk.Template.Child()
     navigation_view = Gtk.Template.Child()
-    loading_label = Gtk.Template.Child()
+    loading_page = Gtk.Template.Child()
     loading_progress_bar = Gtk.Template.Child()
     brew_missing_banner = Gtk.Template.Child()
 
@@ -75,6 +76,7 @@ class TavernWindow(Adw.ApplicationWindow):
         self._initial_load_done = False
 
         # Show loading page
+        show_spinner(self.loading_page)
         self.content_stack.set_visible_child_name("loading")
 
         # Shared backend
@@ -84,7 +86,7 @@ class TavernWindow(Adw.ApplicationWindow):
             self.backend = app.get_backend()
         else:
             self.backend = BrewBackend()
-        self.backend.bind_property('loading_status', self.loading_label, 'label', GObject.BindingFlags.DEFAULT)
+        self.backend.bind_property('loading_status', self.loading_page, 'title', GObject.BindingFlags.DEFAULT)
         self.backend.bind_property('loading_progress', self.loading_progress_bar, 'fraction', GObject.BindingFlags.DEFAULT)
         backend_time = (time.perf_counter() - backend_start) * 1000
         _log.info('Backend obtained: %.1f ms', backend_time)

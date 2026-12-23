@@ -7,7 +7,7 @@ import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
-from gi.repository import Adw, Gtk, Gdk, GLib, GObject
+from gi.repository import Adw, Gtk, GLib, GObject
 from .catalog_policy import CatalogFilters, filter_packages
 from .package_tile import TavernPackageTile, clear_flow
 from .logging_util import get_logger
@@ -28,7 +28,6 @@ class TavernSearchPage(Adw.Bin):
 
     search_entry = Gtk.Template.Child()
     search_spinner = Gtk.Template.Child()
-    clear_button = Gtk.Template.Child()
     search_stack = Gtk.Template.Child()
     results_flow = Gtk.Template.Child()
     no_results_page = Gtk.Template.Child()
@@ -65,6 +64,7 @@ class TavernSearchPage(Adw.Bin):
             control.connect('toggled', self._on_filter_changed)
             filters_box.append(control)
         self._tap_filter = Gtk.Entry(placeholder_text=_('Tap, for example homebrew/core'))
+        self._tap_filter.update_property([Gtk.AccessibleProperty.LABEL], [_('Filter by tap')])
         self._tap_filter.connect('changed', self._on_filter_changed)
         filters_box.append(self._tap_filter)
         reset_button = Gtk.Button(label=_('Reset Filters'))
@@ -75,13 +75,10 @@ class TavernSearchPage(Adw.Bin):
         self.filter_box.append(self._result_filters)
 
         self.search_entry.connect('changed', self._on_search_changed)
-        self.clear_button.connect('clicked', self._on_clear)
+        self.search_entry.connect('activate', self._on_search_activate)
         self.filter_all.connect('toggled', self._on_filter_changed)
         self.filter_formula.connect('toggled', self._on_filter_changed)
         self.filter_cask.connect('toggled', self._on_filter_changed)
-        key_controller = Gtk.EventControllerKey()
-        key_controller.connect('key-pressed', self._on_search_key_pressed)
-        self.search_entry.add_controller(key_controller)
 
     def set_backend(self, backend):
         self._backend = backend
@@ -97,13 +94,14 @@ class TavernSearchPage(Adw.Bin):
 
     def _on_search_changed(self, entry):
         text = entry.get_text().strip()
-        self.clear_button.set_visible(bool(text))
 
         if self._search_timeout:
             GLib.source_remove(self._search_timeout)
             self._search_timeout = None
 
         if not text:
+            # _on_search_results drops the late result, so it cannot do this.
+            self.search_spinner.set_visible(False)
             self.search_stack.set_visible_child_name('empty')
             return
 
@@ -233,19 +231,11 @@ class TavernSearchPage(Adw.Bin):
         self._tap_filter.set_text('')
         self._sync_filter_accessibility()
 
-    def _on_search_key_pressed(self, _controller, keyval, _keycode, _state):
-        if keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            return False
+    def _on_search_activate(self, _entry):
         child = self.results_flow.get_first_child()
         tile = child.get_child() if child else None
         if tile:
             self._on_tile_clicked(tile)
-            return True
-        return False
-
-    def _on_clear(self, button):
-        self.search_entry.set_text('')
-        self.search_stack.set_visible_child_name('empty')
 
     def _on_tile_clicked(self, tile):
         pkg = tile.get_package()

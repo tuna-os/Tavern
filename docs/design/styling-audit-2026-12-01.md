@@ -44,6 +44,8 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | `audit/before-installed-light.png` | Installed toolbar wider than its content |
 | `audit/before-doctor-light.png` | Doctor two-column layout and red stderr text |
 | `audit/before-maintenance-dark.png` | Maintenance buttons are icon-only and unlabeled |
+| `audit/after-widgets-{360,default}-{light,dark}.png` | Standard widgets for B1, W6, D2, D4, PD1, M1 and focus rings for G6 |
+| `audit/after-dialog-focus-{360,800}.png` | Keyboard focus in dialogs, light above dark: command output, Add Tap entry, task row, lightbox (G6) |
 | `audit/after-441-360.png`, `audit/after-441-default.png` | Details error, Brewfile, Doctor, Taps and Stats after #441, light and dark |
 | `audit/browse-dark.png`, `audit/task-panel-empty-dark.png`, `audit/menu-dark.png` | Dark reference captures |
 
@@ -77,13 +79,13 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | W3 | P3 | `window.blp:82-87` | `label: _("")` is a translatable empty string. gettext returns the PO header for it. | Remove the property | Fixed |
 | W4 | P3 | `style.css` `.task-header-button` | 999px radius on one flat header button; the others use the standard shape. | Drop the class | Fixed (dropped the class) |
 | W5 | P3 | `window.blp:208` | "Maintenance…" has an ellipsis but opens a page. | Remove the ellipsis (changes msgid) | Fixed |
-| W6 | P2 | `window.blp:109-136`, `browse-page.blp:28`, `installed-page.blp:28`, `package-details.blp:25`, `brewfile-page.blp:15` | Five hand-built spinner screens; Installed has no text. | `AdwStatusPage` with a spinner (`AdwSpinner` on 1.6+) | Open |
+| W6 | P2 | `window.blp:109-136`, `browse-page.blp:28`, `installed-page.blp:28`, `package-details.blp:25`, `brewfile-page.blp:15` | Five hand-built spinner screens; Installed has no text. | `AdwStatusPage` with a spinner (`AdwSpinner` on 1.6+) | Fixed (spinner paintable on 1.6+, running `GtkSpinner` before that) |
 
 ## Browse and Search
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| B1 | P2 | `search-page.blp:41` | Custom `GtkText` in a `.search-box` frame, with its own focus ring, instead of `GtkSearchEntry`. It has no accessible label. Installed uses a real `SearchEntry`. | Use `SearchEntry` in the search bar pattern | Open |
+| B1 | P2 | `search-page.blp:41` | Custom `GtkText` in a `.search-box` frame, with its own focus ring, instead of `GtkSearchEntry`. It has no accessible label. Installed uses a real `SearchEntry`. | Use `SearchEntry` in the search bar pattern | Fixed |
 | B2 | P3 | `search-page.blp:142-145` | Bottom margin 30 and 40 off the scale. | 24 | Fixed |
 | B3 | P3 | `search_page.py:46` | The filter `MenuButton` next to the pills is a bare square that looks disabled while the query is empty. | Flat style, label "Filters" | Fixed |
 | B4 | P3 | `search-page.blp:74-78` | Filter row margins 4 and 8. | 6/12 | Fixed |
@@ -110,9 +112,9 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
 | D1 | P1 | `doctor-page.blp:22-50,93` | Minimum width 613px. A 280px sidebar plus a header row with title-1, spinner and three buttons. No breakpoint. | `AdwBreakpointBin`: stack columns under 600sp; Configuration button on its own row | Fixed |
-| D2 | P2 | `doctor-page.blp:112` | Selectable findings use `boxed-list`, which has no good selected state. | `navigation-sidebar` | Open |
+| D2 | P2 | `doctor-page.blp:112` | Selectable findings use `boxed-list`, which has no good selected state. | `navigation-sidebar` | Fixed |
 | D3 | P2 | `doctor-page.blp:66-72`, `doctor_page.py` | brew stderr progress text ("==> Downloading…") appears in red as the error label. | Show only real failures as errors | Fixed (#441) |
-| D4 | P2 | `doctor-page.blp:148-158` | Empty detail pane is a bare label. | `AdwStatusPage` (compact) | Open |
+| D4 | P2 | `doctor-page.blp:148-158` | Empty detail pane is a bare label. | `AdwStatusPage` (compact) | Fixed |
 | D5 | P3 | `doctor-page.blp:27` | `title-1` "Brew Doctor" repeats the tab name; other pages use `title-2`. | Drop or demote | Fixed (demoted to `title-2`) |
 | D6 | P3 | `doctor_page.py:245,286` | Copy buttons have a tooltip but no accessible label. | Add | Fixed |
 
@@ -120,7 +122,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| PD1 | P2 | `package-details.blp:207-363` | Info rows are hand-built `ListBoxRow` + `Box`, margins 10, with the Homepage row stacked and the others in a line. Use `AdwActionRow` (title, suffix value). | Convert | Open |
+| PD1 | P2 | `package-details.blp:207-363` | Info rows are hand-built `ListBoxRow` + `Box`, margins 10, with the Homepage row stacked and the others in a line. Use `AdwActionRow` (title, suffix value). | Convert | Fixed |
 | PD2 | P2 | `package-details.blp:62-144` | Header keeps a 96px icon beside the title and four buttons at 360. | Stack vertically under 480sp | Open |
 | PD3 | P2 | `package-details.blp:147` | Failed operations show a small red caption. | `AdwBanner` or toast | Fixed (#441) |
 | PD4 | P2 | `package-details.blp:136-141` | Pin toggle: icon-only, tooltip only. | Accessible label | Fixed |
@@ -138,7 +140,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| M1 | P1 | `maintenance_page.py:52,103,143,415,422,429` | `Gtk.Button(label=..., icon_name=...)` keeps only the icon. Scan, Refresh, the cleanup buttons and Start/Stop/Restart are icon-only with no tooltip or accessible name. | Tooltip and accessible label (now); `AdwButtonContent` is the visual fix | Fixed (a11y); visual Open |
+| M1 | P1 | `maintenance_page.py:52,103,143,415,422,429` | `Gtk.Button(label=..., icon_name=...)` keeps only the icon. Scan, Refresh, the cleanup buttons and Start/Stop/Restart are icon-only with no tooltip or accessible name. | Tooltip and accessible label (now); `AdwButtonContent` is the visual fix | Fixed |
 | M2 | P2 | `maintenance_page.py:320,397` | Label pills used the colliding `.pill` class. | `.status-pill` | Fixed |
 
 ## Dialogs
@@ -150,7 +152,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Fixed (#441) |
 | G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Fixed (margins fixed in #507; remains an `AdwWindow` for its fullscreen toplevel) |
 | G5 | P3 | `tap_page.py:290-529` | Dialog text was not translatable. All use `AdwAlertDialog` with correct response order and appearance. | `_()` | Fixed |
-| G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Open |
+| G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Fixed (tile ring is visible, no change; added the missing ring on command output and the lightbox image area) |
 
 ## Icons and assets
 
@@ -164,8 +166,8 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | Severity | Count | Fixed or settled | Open or Judgment |
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
-| P2 | 23 | 16 | 7 |
-| P3 | 25 | 24 | 1 |
+| P2 | 23 | 21 | 2 |
+| P3 | 25 | 25 | 0 |
 
 Every remaining open row is covered by draft PR #445 or #447.
 

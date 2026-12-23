@@ -23,6 +23,13 @@ def test_filter_button_has_visible_label():
     assert page._filter_button.get_tooltip_text() == 'More filters'
 
 
+def test_installed_search_has_an_accessible_name():
+    page = TavernInstalledPage()
+
+    assert Gtk.test_accessible_has_property(
+        page.search_entry, Gtk.AccessibleProperty.LABEL)
+
+
 def test_installed_toolbar_stacks_controls_at_narrow_width():
     page = TavernInstalledPage()
     window = Gtk.Window()

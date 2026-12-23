@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import Adw, Gtk
 
 from tavern import doctor, doctor_page
 from tavern.doctor import (
@@ -19,6 +19,30 @@ def test_brew_doctor_heading_uses_title_2_style():
 
     assert heading.has_css_class('title-2')
     assert not heading.has_css_class('title-1')
+
+
+def test_findings_list_is_a_navigation_sidebar():
+    page = doctor_page.TavernDoctorPage()
+
+    assert page.findings_list.has_css_class('navigation-sidebar')
+    assert not page.findings_list.has_css_class('boxed-list')
+
+
+def test_detail_placeholder_is_a_status_page_for_each_state():
+    page = doctor_page.TavernDoctorPage()
+    placeholder = page.detail_placeholder
+
+    assert isinstance(placeholder, Adw.StatusPage)
+    # Without a minimum height the page clips itself under the findings at 360px.
+    assert placeholder.measure(Gtk.Orientation.VERTICAL, 312)[0] >= 260
+    assert placeholder.get_title() == 'Ready to check'
+    page._complete(parse_report('Warning: example\n', 1), None)
+    page.findings_list.unselect_all()
+    assert placeholder.get_title() == 'Select an issue to see its details'
+    page._complete(parse_report('Ready to brew', 0), None)
+    assert placeholder.get_visible()
+    assert placeholder.get_title() == 'No problems found'
+    assert placeholder.get_description() == 'Your system is ready to brew.'
 
 
 def test_report_error_and_recovery(monkeypatch):

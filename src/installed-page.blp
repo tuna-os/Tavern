@@ -28,16 +28,8 @@ template $TavernInstalledPage: Adw.Bin {
       StackPage {
         name: "loading";
 
-        child: Box {
-          orientation: vertical;
-          valign: center;
-          halign: center;
-          spacing: 12;
-
-          Gtk.Spinner {
-            width-request: 32;
-            height-request: 32;
-          }
+        child: Adw.StatusPage loading_page {
+          title: _("Loading installed packages…");
         };
       }
 
@@ -69,6 +61,10 @@ template $TavernInstalledPage: Adw.Bin {
             SearchEntry search_entry {
               hexpand: true;
               placeholder-text: _("Search installed packages…");
+
+              accessibility {
+                label: _("Search installed packages");
+              }
             }
           }
 

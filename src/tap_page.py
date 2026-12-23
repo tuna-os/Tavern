@@ -354,6 +354,7 @@ class TavernTapPage(Adw.Bin):
         entry = Gtk.Entry()
         entry.set_placeholder_text('user/repo')
         entry.set_activates_default(True)
+        manual_label.set_mnemonic_widget(entry)  # also names the entry
         root.append(entry)
 
         dialog.set_extra_child(root)

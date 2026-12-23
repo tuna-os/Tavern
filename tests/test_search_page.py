@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import pytest
-from gi.repository import Adw, Gtk, Gdk, GLib
+from gi.repository import Adw, Gtk, GLib
 from tavern.search_page import TavernSearchPage
 from tavern.backend import Package, BrewBackend
 from tavern.package_tile import TavernPackageTile
@@ -17,6 +17,22 @@ def test_result_filters_button_has_visible_label():
     assert content.get_label() == 'Filters'
     assert page._result_filters.has_css_class('flat')
     assert page._result_filters.get_tooltip_text() == 'Filter results'
+
+
+def test_search_box_is_a_labelled_search_entry():
+    page = TavernSearchPage()
+
+    assert isinstance(page.search_entry, Gtk.SearchEntry)
+    assert page.search_entry.get_accessible_role() == Gtk.AccessibleRole.SEARCH_BOX
+    assert Gtk.test_accessible_has_property(
+        page.search_entry, Gtk.AccessibleProperty.LABEL)
+
+
+def test_tap_filter_has_an_accessible_name():
+    page = TavernSearchPage()
+
+    assert Gtk.test_accessible_has_property(
+        page._tap_filter, Gtk.AccessibleProperty.LABEL)
 
 
 def test_search_page_workflows(tmp_path, monkeypatch):
@@ -60,14 +76,12 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     page.search_entry.set_text('rip')
     page.set_packages([], [])
     
-    # Test clear button
-    page.clear_button.emit('clicked')
-    assert page.search_entry.get_text() == ''
+    # The built-in clear icon empties the entry
+    page.search_entry.set_text('')
     assert page.search_stack.get_visible_child_name() == 'empty'
     
     # Test typing query triggers debounce timeout
     page.search_entry.set_text('rip')
-    assert page.clear_button.get_visible() is True
     assert page._search_timeout is not None
     
     # Cancel previous timeout to prevent execution of standard source
@@ -137,7 +151,7 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     target_tile = page.results_flow.get_first_child().get_child()
 
     # Enter activates the first useful result for keyboard-only navigation.
-    assert page._on_search_key_pressed(None, Gdk.KEY_Return, 0, 0) is True
+    page.search_entry.emit('activate')
     assert len(activated_pkgs) == 1
     
     page._on_tile_clicked(target_tile)
@@ -153,6 +167,33 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     assert page._active_result_filter_count() == 1
     page._on_reset_filters(None)
     assert page._active_result_filter_count() == 0
+
+
+def test_clearing_the_entry_hides_the_spinner_of_a_search_in_flight():
+    page = TavernSearchPage()
+    pending = []
+
+    class Backend:
+        def search_async(self, query, pkg_type, callback):
+            pending.append((query, callback))
+
+        def get_pinned(self):
+            return set()
+
+    page.set_backend(Backend())
+    page.search_entry.set_text('rip')
+    GLib.source_remove(page._search_timeout)
+    page._search_timeout_cb('rip')
+    assert page.search_spinner.get_visible()
+
+    page.search_entry.set_text('')
+    assert not page.search_spinner.get_visible()
+
+    # The late result must not bring back the spinner or the results.
+    query, deliver = pending.pop()
+    deliver(query, [])
+    assert not page.search_spinner.get_visible()
+    assert page.search_stack.get_visible_child_name() == 'empty'
 
 
 def test_search_results_keep_relevance_order(monkeypatch):

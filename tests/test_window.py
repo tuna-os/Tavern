@@ -44,7 +44,9 @@ def _walk_widgets(widget):
 
 def _wait_for_visible_child(stack, child_name):
     context = GLib.MainContext.default()
-    deadline = time.monotonic() + 2
+    # Only a failing test waits this long. On a busy runner, software rendering
+    # can take several seconds to lay the window out again after a resize.
+    deadline = time.monotonic() + 30
     while (stack.get_visible_child_name() != child_name
            and time.monotonic() < deadline):
         if context.pending():
@@ -63,6 +65,24 @@ def test_task_button_uses_standard_button_shape():
     win = TavernWindow(application=app)
     try:
         assert not win.task_button.has_css_class("task-header-button")
+    finally:
+        win.close()
+
+
+def test_window_loading_screen_shows_backend_status():
+    app = TavernApplication(
+        version="1.0.0",
+        application_id="org.tunaos.tavern.TestWindowLoading",
+    )
+    app.register(None)
+
+    win = TavernWindow(application=app)
+    try:
+        page = win.content_stack.get_child_by_name("loading")
+        assert isinstance(page, Adw.StatusPage)
+        win.backend.loading_status = "Loading <casks> & more"
+        assert page.get_title() == "Loading <casks> & more"
+        assert win.loading_progress_bar.is_ancestor(page)
     finally:
         win.close()
 

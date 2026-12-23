@@ -134,10 +134,6 @@ template $TavernDoctorPage: Adw.Bin {
 
             Box {
               orientation: vertical;
-              margin-start: 12;
-              margin-end: 12;
-              margin-top: 12;
-              margin-bottom: 12;
               vexpand: true;
 
               ListBox findings_list {
@@ -145,7 +141,7 @@ template $TavernDoctorPage: Adw.Bin {
                 valign: start;
 
                 styles [
-                  "boxed-list"
+                  "navigation-sidebar"
                 ]
               }
             }
@@ -182,19 +178,14 @@ template $TavernDoctorPage: Adw.Bin {
                 vexpand: true;
 
                 /* Placeholder when nothing is selected */
-                Label detail_placeholder {
-                  label: _("Select an issue to see its details");
-                  valign: center;
-                  halign: center;
+                Adw.StatusPage detail_placeholder {
+                  icon-name: "emblem-system-symbolic";
+                  title: _("Select an issue to see its details");
+                  height-request: 260;
                   vexpand: true;
-                  wrap: true;
-                  justify: center;
-                  margin-top: 80;
-                  margin-bottom: 80;
 
                   styles [
-                    "title-3",
-                    "dim-label"
+                    "compact"
                   ]
                 }
 
