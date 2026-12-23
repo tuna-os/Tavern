@@ -156,6 +156,20 @@
   background: transparent;
 }
 
+/* ===== Focus rings =====
+   GTK draws none on scrolled windows or text views. The command output also
+   hides its caret, so without a ring nothing shows that it has the focus. */
+.lightbox-overlay scrolledwindow:focus-visible,
+.command-output:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.5);
+  outline-offset: -2px;
+}
+
+/* The lightbox is dark in both color schemes. */
+.lightbox-overlay scrolledwindow:focus-visible {
+  outline-color: alpha(white, 0.7);
+}
+
 /* ===== Lightbox ===== */
 .lightbox-overlay {
   background-color: alpha(black, 0.85);

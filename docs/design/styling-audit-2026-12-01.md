@@ -45,6 +45,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | `audit/before-doctor-light.png` | Doctor two-column layout and red stderr text |
 | `audit/before-maintenance-dark.png` | Maintenance buttons are icon-only and unlabeled |
 | `audit/after-widgets-{360,default}-{light,dark}.png` | Standard widgets for B1, W6, D2, D4, PD1, M1 and focus rings for G6 |
+| `audit/after-dialog-focus-{360,800}.png` | Keyboard focus in dialogs, light above dark: command output, Add Tap entry, task row, lightbox (G6) |
 | `audit/browse-dark.png`, `audit/task-panel-empty-dark.png`, `audit/menu-dark.png` | Dark reference captures |
 
 ## Cross-cutting findings (style.css, tiles, shared)
@@ -150,7 +151,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Strings fixed; rest Open |
 | G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Fixed (margins fixed in #507; remains an `AdwWindow` for its fullscreen toplevel) |
 | G5 | P3 | `tap_page.py:290-529` | Dialog text was not translatable. All use `AdwAlertDialog` with correct response order and appearance. | `_()` | Fixed |
-| G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Settled (no change: the keyboard focus ring is visible on tiles and in dialogs) |
+| G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Fixed (tile ring is visible, no change; added the missing ring on command output and the lightbox image area) |
 
 ## Icons and assets
 

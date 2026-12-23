@@ -64,6 +64,7 @@ class TavernSearchPage(Adw.Bin):
             control.connect('toggled', self._on_filter_changed)
             filters_box.append(control)
         self._tap_filter = Gtk.Entry(placeholder_text=_('Tap, for example homebrew/core'))
+        self._tap_filter.update_property([Gtk.AccessibleProperty.LABEL], [_('Filter by tap')])
         self._tap_filter.connect('changed', self._on_filter_changed)
         filters_box.append(self._tap_filter)
         reset_button = Gtk.Button(label=_('Reset Filters'))

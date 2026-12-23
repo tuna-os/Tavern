@@ -28,6 +28,13 @@ def test_search_box_is_a_labelled_search_entry():
         page.search_entry, Gtk.AccessibleProperty.LABEL)
 
 
+def test_tap_filter_has_an_accessible_name():
+    page = TavernSearchPage()
+
+    assert Gtk.test_accessible_has_property(
+        page._tap_filter, Gtk.AccessibleProperty.LABEL)
+
+
 def test_search_page_workflows(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
     

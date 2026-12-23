@@ -1,4 +1,5 @@
 """UI and queue safety contracts use fake commands, not the host package manager."""
+from pathlib import Path
 from types import SimpleNamespace
 import pytest
 from gi.repository import Adw, Gtk
@@ -118,6 +119,17 @@ def test_historical_install_requires_confirmation(monkeypatch):
     assert not queued
     dialogs[-1]['confirm']()
     assert queued[0][0] == ('version-install', 'ripgrep', '14.1.0')
+
+
+def test_command_output_is_named_and_shows_keyboard_focus():
+    scroll, view = command_dialog.text_view('$ brew cleanup')
+
+    assert Gtk.test_accessible_has_property(view, Gtk.AccessibleProperty.LABEL)
+    # The caret is hidden, so without this ring Tab seems to focus nothing.
+    assert view.has_css_class('command-output')
+    css = (Path(__file__).parents[1] / 'src' / 'style.css').read_text(encoding='utf-8')
+    rule = css.split('.command-output:focus-visible {', 1)[1].split('}', 1)[0]
+    assert 'outline: 2px solid' in rule
 
 
 def test_completed_read_does_not_reopen_closed_dialog(monkeypatch):
