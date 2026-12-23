@@ -168,7 +168,8 @@ chance to queue follow-up work.
 ### Media URLs
 
 Package metadata gives the URLs for icons, screenshots, and READMEs.
-`url_security.py` examines each URL before `media.py` gets it. It accepts
+`media.py` gets each URL through `backend_transport.media_urlopen()`.
+`url_security.py` examines the URL first. It accepts
 only HTTPS on port 443 to public addresses. It also examines each redirect.
 For non-curated hosts, the socket or proxy CONNECT target uses the approved
 IP address. The original hostname stays in TLS SNI and in the HTTP Host header.
@@ -222,6 +223,7 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `backend_remote.py` | backend | `RemoteMixin`: catalog, detail, and analytics data from the API, curation, and version history. |
 | `backend_cache.py` | backend | `CacheMixin`: the local cache, the Homebrew JWS cache, Brewfile parse, and the Linux cask filter. |
 | `backend_state.py` | backend | `StateMixin`: installed, outdated, and pinned state from the `brew` CLI. |
+| `backend_transport.py` | backend | The transport for the backend mixins: the `brew` command builder, `urlopen` for the fixed API hosts, and `media_urlopen` for URLs from package metadata. It does not import `backend.py`. |
 | `backend_icons.py` | backend | ICO to PNG decoder. |
 | `media.py` | backend | `MediaMixin`: icons, screenshots, and READMEs, with download size limits. |
 | `url_security.py` | backend | The URL check for media downloads. |

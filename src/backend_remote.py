@@ -15,11 +15,12 @@ import io
 import json
 import subprocess
 import threading
-from urllib.request import Request, urlopen
+from urllib.request import Request
 from urllib.error import URLError
 
 from gi.repository import GLib
 
+from . import backend_transport
 from .cache_policy import ANALYTICS_TTL, CURATION_TTL, VERSION_HISTORY_TTL
 from .catalog_policy import (
     ANALYTICS_ON_REQUEST_API,
@@ -34,7 +35,6 @@ from .logging_util import get_logger, log_timing
 from .brew_commands import validate_name
 from .external_links import is_flatpak_app_id
 from .brew_commands import info_args
-from .brew_env import build_command as _brew_cmd
 
 _ = gettext.gettext
 
@@ -146,7 +146,7 @@ class RemoteMixin:
         })
         try:
             with log_timing(f'fetch_json {url}', 'backend'):
-                with urlopen(req, timeout=120) as resp:
+                with backend_transport.urlopen(req, timeout=120) as resp:
                     content_length = None
                     if hasattr(resp, 'info'):
                         headers = resp.info()
@@ -394,7 +394,7 @@ class RemoteMixin:
         try:
             _log.info('Using brew info for %s', name)
             result = subprocess.run(
-                _brew_cmd(info_args(pkg_type, name)),
+                backend_transport._brew_cmd(info_args(pkg_type, name)),
                 capture_output=True,
                 text=True,
                 timeout=10
