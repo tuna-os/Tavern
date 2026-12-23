@@ -60,7 +60,7 @@ class TavernWindow(Adw.ApplicationWindow):
     loading_progress_bar = Gtk.Template.Child()
     brew_missing_banner = Gtk.Template.Child()
 
-    def __init__(self, package_to_open=None, **kwargs):
+    def __init__(self, package_to_open=None, package_kind=None, **kwargs):
         import time
         init_start = time.perf_counter()
         
@@ -196,6 +196,7 @@ class TavernWindow(Adw.ApplicationWindow):
             show_tap_choice=self._show_tap_choice,
             install_qualified=self.task_manager.install_qualified,
             package_to_open=package_to_open,
+            package_kind=package_kind,
             tap_to_open=self.get_application()._tap_to_open,
             brewfile_to_open=self.get_application()._brewfile_to_open,
         )
@@ -227,8 +228,14 @@ class TavernWindow(Adw.ApplicationWindow):
     def _find_package_by_name(self, package_name):
         return self.deeplink_router.find_package_by_name(package_name)
 
-    def open_package_by_name(self, package_name, show_not_found=True):
-        return self.deeplink_router.open_package_by_name(package_name, show_not_found)
+    def open_package_by_name(self, package_name, show_not_found=True, kind=None):
+        return self.deeplink_router.open_package_by_name(package_name, show_not_found, kind)
+
+    def open_search(self, query):
+        """Show the Search page with ``query`` filled in."""
+        self.navigation_view.pop_to_tag('main')
+        self.search_page.search_entry.set_text(query)
+        self._on_search_action(None, None)
 
     def _show_deeplink_message(self, message):
         self.toast_overlay.add_toast(_plain_toast(message))

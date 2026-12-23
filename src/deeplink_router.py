@@ -19,7 +19,8 @@ class DeepLinkRouter:
 
     def __init__(self, backend, *, show_package, select_tap, show_message,
                  open_brewfile, show_tap_choice, install_qualified,
-                 package_to_open=None, tap_to_open=None, brewfile_to_open=None):
+                 package_to_open=None, package_kind=None, tap_to_open=None,
+                 brewfile_to_open=None):
         self.backend = backend
         self._show_package = show_package
         self._select_tap = select_tap
@@ -28,23 +29,31 @@ class DeepLinkRouter:
         self._show_tap_choice = show_tap_choice
         self._install_qualified = install_qualified
         self.package_to_open = package_to_open
+        self.package_kind = package_kind
         self.tap_to_open = tap_to_open
         self.brewfile_to_open = brewfile_to_open
 
-    def find_package_by_name(self, package_name):
+    def find_package_by_name(self, package_name, kind=None):
+        """Find a package; ``kind`` (``formula`` or ``cask``) limits the lookup."""
         target = (package_name or '').strip().lower()
         if not target:
             return None
-        for packages in (self.backend.formulae, self.backend.casks):
+        if kind == 'formula':
+            catalogs = (self.backend.formulae,)
+        elif kind == 'cask':
+            catalogs = (self.backend.casks,)
+        else:
+            catalogs = (self.backend.formulae, self.backend.casks)
+        for packages in catalogs:
             for package in packages:
                 if (package.name.lower() == target or
                         (package.display_name and package.display_name.lower() == target)):
                     return package
         return None
 
-    def open_package_by_name(self, package_name, show_not_found=True):
+    def open_package_by_name(self, package_name, show_not_found=True, kind=None):
         _log.info('Attempting to open package: %s', package_name)
-        package = self.find_package_by_name(package_name)
+        package = self.find_package_by_name(package_name, kind)
         if package:
             self._show_package(package)
             return True
@@ -64,9 +73,11 @@ class DeepLinkRouter:
 
     def check_pending(self, final=False):
         if self.package_to_open:
-            opened = self.open_package_by_name(self.package_to_open, show_not_found=final)
+            opened = self.open_package_by_name(
+                self.package_to_open, show_not_found=final, kind=self.package_kind)
             if opened or final:
                 self.package_to_open = None
+                self.package_kind = None
         if self.tap_to_open:
             opened = self.open_tap_by_name(self.tap_to_open, show_not_found=final)
             if opened or final:

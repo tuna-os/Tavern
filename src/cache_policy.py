@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -25,6 +26,28 @@ VERSION_HISTORY_TTL = 24 * HOUR
 # reading and writing a deleted inode, so clear() and eviction skip it; clear
 # its contents through StateDB.clear() instead.
 STATE_DB_FILES = frozenset({'state.db', 'state.db-wal', 'state.db-shm'})
+
+# Package names flow into cache filenames. They can come from a malicious
+# tap's formula/cask .rb (``cask "../../../../foo"``) or a crafted Brewfile,
+# so restrict to a safe charset instead of interpolating verbatim.
+_CACHE_SAFE = re.compile(r'[^A-Za-z0-9._-]+')
+
+
+def cache_slug(name):
+    """Fold an untrusted package name into a safe single path component."""
+    slug = _CACHE_SAFE.sub('_', name or '').strip('._')
+    # Consecutive dots would read as ``..`` to path parsers; collapse them so
+    # no traversal component survives (single dots stay — legitimate in names).
+    slug = re.sub(r'\.{2,}', '_', slug).strip('._')
+    return slug or 'unnamed'
+
+
+def icon_cache_name(name):
+    """File name of the cached icon of package ``name``.
+
+    The app writes this file and the search provider process reads it.
+    """
+    return f'icon_{cache_slug(name)}.png'
 
 
 class CacheManager:

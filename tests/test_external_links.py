@@ -106,3 +106,42 @@ def test_brew_link_keeps_the_brew_scheme(monkeypatch):
     external_links.open_brew_link('file:///etc/passwd')
 
     assert opened == ['brew://formula/ripgrep', 'brew://file:///etc/passwd']
+
+
+@pytest.mark.parametrize('uri, expected', [
+    ('brew://formula/ripgrep', ('formula', 'ripgrep')),
+    ('brew://formulae/ripgrep', ('formula', 'ripgrep')),
+    ('brew://cask/firefox', ('cask', 'firefox')),
+    ('brew://casks/firefox', ('cask', 'firefox')),
+    ('BREW://Cask/firefox', ('cask', 'firefox')),
+    ('brew://tap/hanthor/tap', ('tap', 'hanthor/tap')),
+    ('brew://ripgrep', ('package', 'ripgrep')),
+    ('brew://search', ('package', 'search')),
+    ('brew://search/video%20editor', ('search', 'video editor')),
+    ('brew://search/', ('search', '')),
+    # GTK text cannot hold NUL, and a link comes from outside.
+    ('brew://search/a%00b%0Ac', ('search', 'a b c')),
+    ('https://formulae.brew.sh/formula/ripgrep', ('package', 'ripgrep')),
+    ('https://formulae.brew.sh/cask/firefox/', ('package', 'firefox')),
+    ('https://formulae.brew.sh/analytics/', (None, None)),
+    ('https://google.com', (None, None)),
+    ('--package', (None, None)),
+    ('', (None, None)),
+    (None, (None, None)),
+])
+def test_parse_link(uri, expected):
+    assert external_links.parse_link(uri) == expected
+
+
+@pytest.mark.parametrize('kind', ['formula', 'cask'])
+@pytest.mark.parametrize('name', ['ripgrep', 'python@3.12', 'gtk+3', 'owner/tap/name', 'tap/x/y'])
+def test_package_links_round_trip(kind, name):
+    uri = external_links.brew_link_uri(external_links.package_target(kind, name))
+    assert external_links.parse_link(uri) == (kind, name)
+
+
+@pytest.mark.parametrize('query', [
+    'video editor', 'tap/owner/repo', 'formula/x', '100% a&b?c#d', 'caf\u00e9', '%20', 'c++', ''])
+def test_search_links_round_trip(query):
+    uri = external_links.brew_link_uri(external_links.search_target(query))
+    assert external_links.parse_link(uri) == ('search', query)

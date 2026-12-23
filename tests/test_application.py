@@ -6,54 +6,6 @@ import sys
 from gi.repository import GLib, Gio
 from tavern.application import TavernApplication
 
-def test_application_parse_argument_uri(tmp_path, monkeypatch):
-    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
-    
-    app = TavernApplication(version="1.0.0", application_id="org.tunaos.tavern.TestApp")
-    
-    # Test brew:// URIs
-    t_type, t_val = app._parse_argument_uri("brew://formula/ripgrep")
-    assert t_type == "package"
-    assert t_val == "ripgrep"
-    
-    t_type, t_val = app._parse_argument_uri("brew://formulae/ripgrep")
-    assert t_type == "package"
-    assert t_val == "ripgrep"
-
-    t_type, t_val = app._parse_argument_uri("brew://cask/firefox")
-    assert t_type == "package"
-    assert t_val == "firefox"
-
-    t_type, t_val = app._parse_argument_uri("brew://casks/firefox")
-    assert t_type == "package"
-    assert t_val == "firefox"
-
-    t_type, t_val = app._parse_argument_uri("brew://tap/hanthor/tap")
-    assert t_type == "tap"
-    assert t_val == "hanthor/tap"
-
-    t_type, t_val = app._parse_argument_uri("brew://ripgrep")
-    assert t_type == "package"
-    assert t_val == "ripgrep"
-
-    # Test web URLs
-    t_type, t_val = app._parse_argument_uri("https://formulae.brew.sh/formula/ripgrep")
-    assert t_type == "package"
-    assert t_val == "ripgrep"
-
-    t_type, t_val = app._parse_argument_uri("https://formulae.brew.sh/cask/firefox")
-    assert t_type == "package"
-    assert t_val == "firefox"
-
-    # Test non-matching URLs
-    t_type, t_val = app._parse_argument_uri("https://google.com")
-    assert t_type is None
-    assert t_val is None
-
-    t_type, t_val = app._parse_argument_uri("")
-    assert t_type is None
-    assert t_val is None
-
 def test_application_command_line(tmp_path, monkeypatch):
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
     
@@ -161,3 +113,33 @@ def test_do_open_brewfile_names(tmp_path, monkeypatch, path, opened):
     monkeypatch.setattr(TavernApplication, 'props', MagicMock(active_window=win), raising=False)
     app.do_open([Gio.File.new_for_path(path)], 1, '')
     assert win.open_brewfile.called == opened
+
+
+def test_do_open_sorts_files_and_links(tmp_path, monkeypatch):
+    """Desktop activation over D-Bus delivers links to do_open, not to argv."""
+    from unittest.mock import MagicMock
+    app = _brewfile_app(tmp_path, monkeypatch)
+    win = MagicMock()
+    seen = []
+    monkeypatch.setattr(app, 'do_activate', lambda: seen.append(
+        (app._package_to_open, app._package_kind, app._tap_to_open, app._search_to_open)))
+    monkeypatch.setattr(TavernApplication, 'props', MagicMock(active_window=win), raising=False)
+    uris = ['brew://cask/docker', 'brew://tap/owner/repo', 'brew://search/video%20editor']
+    app.do_open([Gio.File.new_for_uri(uri) for uri in uris], len(uris), '')
+    assert seen == [('docker', 'cask', 'owner/repo', 'video editor')]
+    win.open_brewfile.assert_not_called()
+
+
+@pytest.mark.parametrize('args, package, kind, query', [
+    (['brew://cask/docker'], 'docker', 'cask', None),
+    (['brew://formula/docker'], 'docker', 'formula', None),
+    (['brew://docker'], 'docker', None, None),
+    (['brew://cask/docker', '--package', 'wget'], 'wget', None, None),
+    (['brew://cask/docker', '--package=wget'], 'wget', None, None),
+    (['brew://search/video%20editor'], None, None, 'video editor'),
+    (['brew://search/'], None, None, ''),
+])
+def test_command_line_links_keep_their_kind(tmp_path, monkeypatch, args, package, kind, query):
+    app = _brewfile_app(tmp_path, monkeypatch)
+    app.do_command_line(_FakeCmdline(args, '/'))
+    assert (app._package_to_open, app._package_kind, app._search_to_open) == (package, kind, query)

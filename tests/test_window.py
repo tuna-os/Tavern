@@ -166,6 +166,15 @@ def test_window_workflows(tmp_path, monkeypatch):
     assert win.open_package_by_name('ripgrep') is True
     assert win.open_package_by_name('nonexistent', show_not_found=True) is False
     
+    # A search link leaves the package page and fills in the query
+    win.navigation_view.replace([
+        win.navigation_view.find_page('main'), Adw.NavigationPage(tag='details', title='Details')])
+    assert win.navigation_view.get_visible_page().get_tag() == 'details'
+    win.open_search('video editor')
+    assert win.navigation_view.get_visible_page().get_tag() == 'main'
+    assert win.main_stack.get_visible_child_name() == 'search'
+    assert win.search_page.search_entry.get_text() == 'video editor'
+
     # 4. Test Task signals
     class MockTask:
         def __init__(self, package, operation='install', status=TaskStatus.COMPLETED):

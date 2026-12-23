@@ -46,6 +46,29 @@ def test_formula_precedes_cask_and_lookup_reads_current_catalog(ctx):
     assert ctx.router.find_package_by_name('same') is cask
 
 
+def test_kind_limits_the_lookup_to_one_list(ctx):
+    formula = package('same')
+    cask = package('same')
+    ctx.backend.formulae = [formula, package('only-formula')]
+    ctx.backend.casks = [cask]
+    assert ctx.router.find_package_by_name('same', 'formula') is formula
+    assert ctx.router.find_package_by_name('same', 'cask') is cask
+    assert ctx.router.find_package_by_name('only-formula', 'cask') is None
+
+
+def test_pending_cask_link_does_not_open_the_formula(ctx):
+    ctx.router.package_to_open = 'same'
+    ctx.router.package_kind = 'cask'
+    ctx.backend.formulae = [package('same')]  # formulae load first
+    ctx.router.check_pending()
+    ctx.view.show_package.assert_not_called()
+    cask = package('same')
+    ctx.backend.casks = [cask]
+    ctx.router.check_pending(final=True)
+    ctx.view.show_package.assert_called_once_with(cask)
+    assert ctx.router.package_to_open is None
+
+
 @pytest.mark.parametrize('target', [None, '', '  ', 'missing'])
 def test_package_miss_can_be_silent(ctx, target):
     assert not ctx.router.open_package_by_name(target, show_not_found=False)

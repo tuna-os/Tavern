@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tavern.cache_policy import CacheManager, cache_manager_for
+from tavern.cache_policy import CacheManager, cache_manager_for, icon_cache_name
 
 
 def test_atomic_json_roundtrip(tmp_path):
@@ -333,3 +333,13 @@ def test_atomic_write_cleans_up_temp_file_on_flush_error(tmp_path, monkeypatch):
     assert handles[0].closed
     assert list(tmp_path.glob('tmp*')) == []
     assert target.read_bytes() == b'original'
+
+
+@pytest.mark.parametrize('name, expected', [
+    ('firefox', 'icon_firefox.png'),
+    ('python@3.12', 'icon_python_3.12.png'),
+    ('owner/tap/name', 'icon_owner_tap_name.png'),
+    ('../../etc/passwd', 'icon_etc_passwd.png'),
+])
+def test_icon_cache_name_is_one_safe_component(name, expected):
+    assert icon_cache_name(name) == expected

@@ -109,6 +109,7 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
         def __init__(self, *args, **kwargs):
             # Pop custom GObject properties not defined in Gtk.Window
             kwargs.pop('package_to_open', None)
+            kwargs.pop('package_kind', None)
             kwargs.pop('tap_to_open', None)
             kwargs.pop('brewfile_to_open', None)
             super().__init__(*args, **kwargs)
@@ -119,8 +120,10 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
             self.presented = True
         def open_brewfile(self, path):
             self.opened_brewfile = path
-        def open_package_by_name(self, name):
-            self.opened_pkg = name
+        def open_package_by_name(self, name, kind=None):
+            self.opened_pkg = (name, kind)
+        def open_search(self, query):
+            self.searched = query
             
     monkeypatch.setattr(app_mod, 'TavernWindow', MockTavernWindow)
     
@@ -140,8 +143,14 @@ def test_application_activate_and_open(monkeypatch, tmp_path):
     
     # Second activate (window already exists)
     app._package_to_open = 'git'
+    app._package_kind = 'cask'
+    app._search_to_open = 'video editor'
     app.do_activate()
-    assert win.opened_pkg == 'git'
+    assert win.opened_pkg == ('git', 'cask')
+    assert win.searched == 'video editor'
+    assert app._package_to_open is None
+    assert app._package_kind is None
+    assert app._search_to_open is None
     
     # Test do_open
     gfile = Gio.File.new_for_path('/another.Brewfile')
