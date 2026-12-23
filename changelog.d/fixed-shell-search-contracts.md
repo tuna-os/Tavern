@@ -1,0 +1,1 @@
+GNOME Shell search now shows the cached icon of versioned and tap packages, keeps a formula and a cask with the same name apart, and opens "Search in Tavern" on the search page through the new `brew://search/QUERY` link. `brew://cask/NAME` and `brew://formula/NAME` now open only that kind, also when the desktop starts Tavern over D-Bus.

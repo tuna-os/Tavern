@@ -10,6 +10,8 @@ gi.require_version('Gio', '2.0')
 gi.require_version('GLib', '2.0')
 from gi.repository import Gio, GLib
 
+from .cache_policy import icon_cache_name
+from .external_links import brew_link_uri, package_target, parse_link
 from .logging_util import get_logger
 
 _log = get_logger('search_provider')
@@ -45,8 +47,16 @@ SEARCH_PROVIDER_XML = """
 """
 
 
+def _result_id(pkg):
+    """The id of a result: its link target, so a formula and a cask differ."""
+    return package_target(pkg.get('pkg_type') or 'formula', pkg.get('name'))
+
+
 class TavernSearchProvider:
-    """Implements the org.gnome.Shell.SearchProvider2 D-Bus interface."""
+    """Implements the org.gnome.Shell.SearchProvider2 D-Bus interface.
+
+    ``application`` opens results and searches (``open_result``, ``open_search``).
+    """
 
     def __init__(self, application, desktop_app_id=None):
         self.application = application
@@ -138,7 +148,7 @@ class TavernSearchProvider:
 
         results.sort(key=sort_key)
         # Limit to reasonable number of results for GNOME shell
-        return [p.get('name') for p in results[:20] if p.get('name')]
+        return [_result_id(p) for p in results[:20] if p.get('name')]
 
     def _handle_method_call(self, connection, sender, object_path, interface_name, method_name, parameters, invocation):
         _log.debug('SearchProvider method called: %s', method_name)
@@ -158,8 +168,8 @@ class TavernSearchProvider:
             ids = parameters.unpack()[0]
             self._ensure_cache_loaded()
             
-            # Map of name -> package struct for quick lookup
-            pkg_map = {p.get('name'): p for p in self._packages_cache}
+            # Map of result id -> package struct for quick lookup
+            pkg_map = {_result_id(p): p for p in self._packages_cache}
             cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
 
             # Fallback icon: the app's own icon, resolved from the actual
@@ -169,19 +179,20 @@ class TavernSearchProvider:
             fallback_icon = Gio.ThemedIcon.new_with_default_fallbacks(app_id)
 
             metas = []
-            for pkg_id in ids:
-                pkg = pkg_map.get(pkg_id) or {}
+            for result_id in ids:
+                pkg = pkg_map.get(result_id) or {}
+                name = pkg.get('name') or parse_link(brew_link_uri(result_id))[1]
 
                 # GNOME Shell expects one meta per requested id — emit a
                 # minimal entry rather than skipping, or results misalign.
                 meta = {
-                    "id": GLib.Variant("s", pkg_id),
-                    "name": GLib.Variant("s", pkg.get('display_name') or pkg_id),
+                    "id": GLib.Variant("s", result_id),
+                    "name": GLib.Variant("s", pkg.get('display_name') or name),
                     "description": GLib.Variant("s", pkg.get('description') or "")
                 }
 
                 # Prefer a previously downloaded per-package icon
-                icon_path = os.path.join(cache_dir, f'icon_{pkg_id}.png')
+                icon_path = os.path.join(cache_dir, icon_cache_name(name))
                 try:
                     if os.path.getsize(icon_path) > 0:
                         gfile = Gio.File.new_for_path(icon_path)
@@ -196,28 +207,16 @@ class TavernSearchProvider:
             invocation.return_value(GLib.Variant("(aa{sv})", (metas,)))
 
         elif method_name == "ActivateResult":
-            pkg_id = parameters.unpack()[0]
-            _log.info('Activating result: %s', pkg_id)
-            
-            # Use the application action to show the package
-            if hasattr(self.application, 'open_package'):
-                self.application.open_package(pkg_id)
-            else:
-                self.application.activate_action("show-package", GLib.Variant("s", pkg_id))
+            result_id = parameters.unpack()[0]
+            _log.info('Activating result: %s', result_id)
+            self.application.open_result(result_id)
             invocation.return_value(None)
 
         elif method_name == "LaunchSearch":
             terms = parameters.unpack()[0]
             query = " ".join(terms)
             _log.info('Launching search for: %s', query)
-            
-            # Open app and search (we re-use show-package with the query, or could just open window)
-            # Actually just activating the app is usually enough for LaunchSearch
-            # because GNOME Shell moves focus to the app
-            if hasattr(self.application, 'open_search'):
-                self.application.open_search(query)
-            else:
-                self.application.activate()
+            self.application.open_search(query)
             invocation.return_value(None)
 
         else:

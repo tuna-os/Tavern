@@ -107,6 +107,11 @@ does not import GTK or `BrewBackend`. `search_provider.py` gets results from the
 cached `linux_packages.json`. When the user selects a result, the process opens
 a `brew://` link, and the desktop gives that link to the Tavern app.
 
+The two processes share these rules, and each rule has one owner without GTK.
+`external_links.py` builds and parses `brew://` links. A result id is the target
+of such a link (`formula/NAME` or `cask/NAME`). `cache_policy.py` gives the file
+name of a cached icon.
+
 ## Main parts
 
 ### Mixins
@@ -208,7 +213,7 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `package_details.py` | UI | Package presentation and user actions; delegates asset requests, README transforms, and task signal lifecycle. |
 | `asset_loader.py` | UI/backend boundary | Coordinates icon and screenshot requests and drops stale page callbacks. |
 | `readme_renderer.py` | presentation | Pure README preview, HTML, base-URI, and install-count transformations. |
-| `external_links.py` | UI | The only module that opens a URI outside Tavern. It examines each URI first. |
+| `external_links.py` | UI | The only module that opens a URI outside Tavern. It examines each URI first. It also builds and parses `brew://` links. |
 | `task_binding.py` | operations/UI boundary | Owns task signal connection lifecycle for package details. |
 | `backend.py` | backend | The `BrewBackend` facade. |
 | `catalog_store.py` | backend | `CatalogStore`. It owns catalog and package state. |
@@ -228,7 +233,7 @@ state. `_icon_lock` protects the map of icon downloads in progress.
 | `doctor.py` | policy | Makes a report from the `brew doctor` output. `DoctorService` keeps the last good report for one hour, in memory and in `state.db`. |
 | `tap_metadata.py` | policy | Gets formula and cask data from the files of a local tap. |
 | `catalog_policy.py` | policy | Catalog validation and search rank. |
-| `cache_policy.py` | policy | Atomic JSON cache files, TTLs, and eviction. |
+| `cache_policy.py` | policy | Atomic JSON cache files, cache file names, TTLs, and eviction. |
 | `state_db.py` | backend | `StateDB`: the SQLite file `state.db` in the cache directory. It keeps the catalogs, the installed, outdated, and pinned lists, and the last Doctor report between sessions. |
 | `brew_commands.py` | policy | Read-only `brew` subcommands. |
 | `brew_env.py` | platform | Flatpak and `brew` detection, PATH ordering policy (Bluefin parity), missing-Homebrew install commands, and `brew` subprocess construction. |

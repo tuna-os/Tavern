@@ -10,6 +10,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk
+from .external_links import parse_link
 from .window import TavernWindow
 from .logging_util import get_logger
 
@@ -30,7 +31,9 @@ class TavernApplication(Adw.Application):
         )
         self.version = version
         self._package_to_open = None
+        self._package_kind = None  # 'formula', 'cask', or None for either
         self._tap_to_open = None
+        self._search_to_open = None
         self._brewfile_to_open = None
         self._backend = None
 
@@ -110,43 +113,25 @@ class TavernApplication(Adw.Application):
         """Handle the show-package action from the search provider."""
         pkg_name = param.get_string()
         _log.info('show-package action: %s', pkg_name)
-        self._package_to_open = pkg_name
+        self._queue_package(pkg_name)
         self.activate()
 
-    def _parse_argument_uri(self, arg):
-        """Parse URIs like brew:// or https://formulae.brew.sh/ and extract target."""
-        if not arg:
-            return None, None
+    def _queue_link(self, uri):
+        """Keep the target of ``uri`` for do_activate. Return False if it is not a link."""
+        kind, value = parse_link(uri)
+        if kind is None:
+            return False
+        if kind == 'search':
+            self._search_to_open = value
+        elif value and kind == 'tap':
+            self._tap_to_open = value
+        elif value:
+            self._queue_package(value, None if kind == 'package' else kind)
+        return True
 
-        arg_lower = arg.lower()
-        # Handle brew:// scheme
-        if arg_lower.startswith('brew://'):
-            path = arg[7:] # strip brew://
-            if path.lower().startswith('formula/'):
-                return 'package', path[8:]
-            elif path.lower().startswith('formulae/'):
-                return 'package', path[9:]
-            elif path.lower().startswith('cask/'):
-                return 'package', path[5:]
-            elif path.lower().startswith('casks/'):
-                return 'package', path[6:]
-            elif path.lower().startswith('tap/'):
-                return 'tap', path[4:]
-            else:
-                # Default fallback: treat as package name
-                return 'package', path
-
-        # Handle https://formulae.brew.sh/ web URLs
-        elif arg_lower.startswith('https://formulae.brew.sh/'):
-            path = arg[25:] # strip prefix
-            if path.lower().startswith('formula/'):
-                name = path[8:].rstrip('/')
-                return 'package', name
-            elif path.lower().startswith('cask/'):
-                name = path[5:].rstrip('/')
-                return 'package', name
-
-        return None, None
+    def _queue_package(self, name, kind=None):
+        self._package_to_open = name
+        self._package_kind = kind
 
     def do_command_line(self, command_line):
         """Handle command-line arguments."""
@@ -159,16 +144,12 @@ class TavernApplication(Adw.Application):
             
         _log.info('Parsed args for command line: %s', args)
         
-        package_name = None
-        tap_name = None
         brewfile_path = None
 
         for i, arg in enumerate(args):
-            target_type, target_val = self._parse_argument_uri(arg)
-            if target_type == 'package':
-                package_name = target_val
-            elif target_type == 'tap':
-                tap_name = target_val
+            package_name = None
+            if self._queue_link(arg):
+                _log.info('Opening link from command-line: %s', arg)
             elif arg in ('--package', '-p') and i + 1 < len(args):
                 package_name = args[i + 1]
             elif arg.startswith('--package='):
@@ -178,13 +159,9 @@ class TavernApplication(Adw.Application):
             elif arg.startswith('--brewfile='):
                 brewfile_path = arg.split('=', 1)[1]
 
-        if package_name:
-            _log.info('Opening package from command-line: %s', package_name)
-            self._package_to_open = package_name
-
-        if tap_name:
-            _log.info('Opening tap from command-line: %s', tap_name)
-            self._tap_to_open = tap_name
+            if package_name:
+                _log.info('Opening package from command-line: %s', package_name)
+                self._queue_package(package_name)
 
         if brewfile_path:
             brewfile_path = os.path.expanduser(brewfile_path)
@@ -212,7 +189,8 @@ class TavernApplication(Adw.Application):
             _log.debug('Creating new TavernWindow')
             win = TavernWindow(
                 application=self,
-                package_to_open=self._package_to_open
+                package_to_open=self._package_to_open,
+                package_kind=self._package_kind,
             )
             # Apply devel styling (striped titlebar) when running as the
             # development build — mirrors the GNOME convention used by
@@ -221,11 +199,11 @@ class TavernApplication(Adw.Application):
                 win.add_css_class('devel')
             window_time = (time.perf_counter() - window_start) * 1000
             _log.info('TavernWindow created: %.1f ms', window_time)
-            self._package_to_open = None
+            self._queue_package(None)
         else:
             if self._package_to_open:
-                win.open_package_by_name(self._package_to_open)
-                self._package_to_open = None
+                win.open_package_by_name(self._package_to_open, kind=self._package_kind)
+                self._queue_package(None)
             if self._tap_to_open:
                 win.open_tap_by_name(self._tap_to_open)
                 self._tap_to_open = None
@@ -251,12 +229,20 @@ class TavernApplication(Adw.Application):
                 _log.info('do_activate: Opening tap: %s', self._tap_to_open)
                 win.open_tap_by_name(self._tap_to_open)
             self._tap_to_open = None
-        
+
+        if self._search_to_open is not None:
+            _log.info('do_activate: Opening search: %s', self._search_to_open)
+            win.open_search(self._search_to_open)
+            self._search_to_open = None
+
         total_activate_time = (time.perf_counter() - activate_start) * 1000
         _log.info('do_activate: completed in %.1f ms', total_activate_time)
 
     def do_open(self, files, n_files, hint):
         _log.info('do_open called  n_files=%d  hint=%r', n_files, hint)
+        # The desktop file is DBusActivatable, so links arrive here too.
+        for gfile in files:
+            self._queue_link(gfile.get_uri())
         self.do_activate()
         win = self.props.active_window
         for gfile in files:

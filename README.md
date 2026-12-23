@@ -112,6 +112,7 @@ are not headless install commands.
 | Cask link | `brew://cask/NAME` (also `brew://casks/NAME`) |
 | Package-name shorthand | `brew://NAME` |
 | Tap link | `brew://tap/OWNER/REPO` |
+| Search link | `brew://search/QUERY` (percent-encode QUERY, for example `brew://search/video%20editor`) |
 | Homebrew web link | `https://formulae.brew.sh/formula/NAME`, `https://formulae.brew.sh/cask/NAME` |
 
 For example, with the Linux executable on your PATH:

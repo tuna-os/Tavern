@@ -15,6 +15,7 @@ imports this module and does not load GTK.
 
 import re
 import subprocess
+from urllib.parse import quote, unquote
 
 from gi.repository import Gio
 
@@ -27,6 +28,20 @@ _log = get_logger('external_links')
 # element starts with a letter or an underscore.
 _FLATPAK_APP_ID = re.compile(r'[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*){2,}')
 _FLATPAK_APP_ID_MAX_LENGTH = 255
+
+# The grammar of the links that Tavern opens (README.md, "Command-line and links").
+_BREW_SCHEME = 'brew://'
+_BREW_WEB_PREFIX = 'https://formulae.brew.sh/'
+_LINK_KINDS = {
+    'formula': 'formula',
+    'formulae': 'formula',
+    'cask': 'cask',
+    'casks': 'cask',
+    'tap': 'tap',
+    'search': 'search',
+}
+# GTK text cannot hold NUL or a surrogate, and the search entry has one line.
+_CONTROL_CHARACTERS = re.compile('[\x00-\x1f\x7f\ud800-\udfff]+')
 
 
 def web_link_uri(uri):
@@ -94,7 +109,41 @@ def open_flatpak_app_page(app_id):
 
 def brew_link_uri(target):
     """The ``brew://`` URI for ``target``; the scheme comes first, so no option can."""
-    return f'brew://{target}'
+    return f'{_BREW_SCHEME}{target}'
+
+
+def package_target(kind, name):
+    """The link target of a package; ``kind`` is ``formula`` or ``cask``."""
+    return f'{kind}/{name}'
+
+
+def search_target(query):
+    """The link target that opens the search page with ``query`` filled in."""
+    return f"search/{quote(query, safe='')}"
+
+
+def parse_link(uri):
+    """Return ``(kind, value)`` for a link that Tavern opens, else ``(None, None)``.
+
+    This is the inverse of ``brew_link_uri``. ``kind`` is ``formula``, ``cask``,
+    ``tap``, ``search``, or ``package`` for a name that can be either package type.
+    """
+    uri = uri or ''
+    if uri.lower().startswith(_BREW_SCHEME):
+        target = uri[len(_BREW_SCHEME):]
+        prefix, slash, value = target.partition('/')
+        kind = _LINK_KINDS.get(prefix.lower()) if slash else None
+        if kind is None:
+            return 'package', target
+        if kind == 'search':
+            value = _CONTROL_CHARACTERS.sub(' ', unquote(value))
+        return kind, value
+
+    if uri.lower().startswith(_BREW_WEB_PREFIX):
+        prefix, _slash, value = uri[len(_BREW_WEB_PREFIX):].partition('/')
+        if prefix.lower() in ('formula', 'cask') and value:
+            return 'package', value.rstrip('/')
+    return None, None
 
 
 def open_brew_link(target):

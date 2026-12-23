@@ -3,10 +3,13 @@
 
 import json
 import os
+from types import SimpleNamespace
+
 import pytest
 
 from gi.repository import Gio, GLib
 
+from tavern import media, search_service
 from tavern.backend import Package
 from tavern.search_provider import TavernSearchProvider
 
@@ -59,148 +62,101 @@ def test_build_search_provider_cache(tmp_path, fresh_logging, monkeypatch):
     assert ff['display_name'] == 'Mozilla Firefox'
 
 
-def test_search_provider_logic(tmp_path, fresh_logging):
-    """Test the search logic of the SearchProvider."""
-    # Write a mock cache file
-    cache_dir = os.path.join(GLib.get_user_cache_dir(), 'tavern')
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, 'linux_packages.json')
-    
-    test_data = [
+class MockInvocation:
+    def __init__(self):
+        self.returned = None
+        self.error = None
+
+    def return_value(self, variant):
+        self.returned = variant
+
+    def return_error_literal(self, code, message):
+        self.error = (code, message)
+
+
+@pytest.fixture
+def shell(tmp_path, monkeypatch):
+    """The real search service, with a catalog on disk and links recorded."""
+    cache_dir = tmp_path / 'tavern'
+    cache_dir.mkdir()
+    (cache_dir / 'linux_packages.json').write_text(json.dumps([
         {'name': 'ripgrep', 'display_name': 'ripgrep', 'description': 'Search tool', 'pkg_type': 'formula'},
         {'name': 'grep', 'display_name': 'grep', 'description': 'Standard grep', 'pkg_type': 'formula'},
-        {'name': 'postgresql', 'display_name': 'postgresql', 'description': 'Relational database', 'pkg_type': 'formula'},
+        {'name': 'postgresql', 'display_name': 'postgresql', 'description': 'Relational database',
+         'pkg_type': 'formula'},
+        {'name': 'python@3.12', 'display_name': 'python@3.12', 'description': 'Interpreter', 'pkg_type': 'formula'},
+        {'name': 'docker', 'display_name': 'docker', 'description': 'Container CLI', 'pkg_type': 'formula'},
+        {'name': 'docker', 'display_name': 'Docker Desktop', 'description': 'Container app', 'pkg_type': 'cask'},
         {'name': 'firefox', 'display_name': 'Mozilla Firefox', 'description': 'Web browser', 'pkg_type': 'cask'},
-    ]
-    
-    with open(cache_path, 'w') as f:
-        json.dump(test_data, f)
-        
-    # Create provider (mock application)
-    class MockApp:
-        def __init__(self):
-            self.actions = []
-        def get_application_id(self):
-            return 'org.tunaos.tavern'
-        def activate_action(self, name, param):
-            self.actions.append((name, param.get_string()))
-            
-    app = MockApp()
-    provider = TavernSearchProvider(app)
-    
-    # Test search
-    results = provider._search(["grep"])
-    # "grep" exact match should be first, then "ripgrep"
-    assert results == ["grep", "ripgrep"]
-    
-    results = provider._search(["fire"])
-    assert results == ["firefox"]
-    
-    results = provider._search(["SQL"])
-    assert results == ["postgresql"]
-    
-    # Cleanup
-    if os.path.exists(cache_path):
-        os.remove(cache_path)
-
-
-def test_search_provider_dbus_methods(tmp_path, monkeypatch):
-    """Test the _handle_method_call dispatcher of TavernSearchProvider."""
-    # Write a mock cache file in a temporary location
-    cache_dir = os.path.join(str(tmp_path), 'tavern')
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, 'linux_packages.json')
-    
-    test_data = [
-        {'name': 'ripgrep', 'display_name': 'ripgrep', 'description': 'Search tool', 'pkg_type': 'formula'},
-        {'name': 'firefox', 'display_name': 'Mozilla Firefox', 'description': 'Web browser', 'pkg_type': 'cask'},
-    ]
-    with open(cache_path, 'w') as f:
-        json.dump(test_data, f)
-        
-    # Mock GLib.get_user_cache_dir
+    ]))
     monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    links = []
+    monkeypatch.setattr(search_service, 'open_brew_link', links.append)
+    service = search_service.TavernSearchService('org.tunaos.tavern.TestShell')
 
-    class MockApp:
-        def __init__(self):
-            self.actions = []
-            self.activated = False
-        def get_application_id(self):
-            return 'org.tunaos.tavern'
-        def activate_action(self, name, param):
-            self.actions.append((name, param.get_string()))
-        def activate(self):
-            self.activated = True
+    def call(method, signature=None, *args):
+        invocation = MockInvocation()
+        parameters = GLib.Variant(signature, args) if signature else None
+        service._provider._handle_method_call(None, None, None, None, method, parameters, invocation)
+        return invocation
 
-    class MockInvocation:
-        def __init__(self):
-            self.returned = None
-            self.error = None
-        def return_value(self, variant):
-            self.returned = variant
-        def return_error_literal(self, code, message):
-            self.error = (code, message)
+    def metas(*ids):
+        return call('GetResultMetas', '(as)', list(ids)).returned.unpack()[0]
 
-    app = MockApp()
-    provider = TavernSearchProvider(app)
+    return SimpleNamespace(call=call, metas=metas, links=links, cache_dir=cache_dir)
 
-    # 1. GetInitialResultSet
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox"],))
-    provider._handle_method_call(None, None, None, None, "GetInitialResultSet", params, inv)
-    assert inv.returned is not None
-    assert inv.returned.unpack() == (["firefox"],)
 
-    # 2. GetSubsearchResultSet
-    inv = MockInvocation()
-    params = GLib.Variant("(asas)", ([], ["ripgrep"]))
-    provider._handle_method_call(None, None, None, None, "GetSubsearchResultSet", params, inv)
-    assert inv.returned is not None
-    assert inv.returned.unpack() == (["ripgrep"],)
+@pytest.mark.parametrize('term, expected', [
+    ('grep', ['formula/grep', 'formula/ripgrep']),  # the exact match is first
+    ('fire', ['cask/firefox']),
+    ('SQL', ['formula/postgresql']),
+    ('docker', ['formula/docker', 'cask/docker']),
+])
+def test_result_ids_name_the_kind(shell, term, expected):
+    assert shell.call('GetInitialResultSet', '(as)', [term]).returned.unpack() == (expected,)
+    assert shell.call('GetSubsearchResultSet', '(asas)', [], [term]).returned.unpack() == (expected,)
 
-    # 3. GetResultMetas
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox", "unknown"],))
-    provider._handle_method_call(None, None, None, None, "GetResultMetas", params, inv)
-    assert inv.returned is not None
-    metas = inv.returned.unpack()[0]
-    # One meta per requested id — unknown ids get a minimal entry so
-    # GNOME Shell's results don't misalign.
-    assert len(metas) == 2
-    assert metas[0]["name"] == "Mozilla Firefox"
-    assert metas[0]["description"] == "Web browser"
-    assert metas[1]["name"] == "unknown"
 
-    # Write a mock icon for firefox to exercise icon path loading
-    icon_path = os.path.join(cache_dir, 'icon_firefox.png')
-    with open(icon_path, 'wb') as f:
-        f.write(b'\x89PNG fake icon bytes')
-    inv = MockInvocation()
-    provider._handle_method_call(None, None, None, None, "GetResultMetas", params, inv)
-    metas = inv.returned.unpack()[0]
-    assert len(metas) == 2
-    # firefox now carries the cached file icon; unknown keeps the themed fallback
-    assert metas[0]["icon"][0] == 'file'
-    assert metas[1]["icon"][0] == 'themed'
+def test_formula_and_cask_with_one_name_stay_separate(shell):
+    formula, cask = shell.metas('formula/docker', 'cask/docker')
+    assert (formula['id'], formula['description']) == ('formula/docker', 'Container CLI')
+    assert (cask['id'], cask['name'], cask['description']) == ('cask/docker', 'Docker Desktop', 'Container app')
 
-    # 4. ActivateResult
-    inv = MockInvocation()
-    params = GLib.Variant("(as)", (["firefox"],))
-    # Wait, parameters for ActivateResult: (s, as, u) -> (Result, Terms, Timestamp)
-    params = GLib.Variant("(sasu)", ("firefox", [], 0))
-    provider._handle_method_call(None, None, None, None, "ActivateResult", params, inv)
-    assert app.actions == [("show-package", "firefox")]
+    for result in ('formula/docker', 'cask/docker'):
+        shell.call('ActivateResult', '(sasu)', result, [], 0)
+    assert shell.links == ['formula/docker', 'cask/docker']
 
-    # 5. LaunchSearch
-    inv = MockInvocation()
-    params = GLib.Variant("(asu)", (["firefox"], 0))
-    provider._handle_method_call(None, None, None, None, "LaunchSearch", params, inv)
-    assert app.activated is True
 
-    # 6. Unknown method
-    inv = MockInvocation()
-    provider._handle_method_call(None, None, None, None, "UnknownMethod", None, inv)
-    assert inv.error is not None
+def test_unknown_result_gets_a_minimal_meta(shell):
+    # One meta per requested id, or the results of GNOME Shell misalign.
+    known, unknown = shell.metas('cask/firefox', 'formula/gone')
+    assert known['name'] == 'Mozilla Firefox'
+    assert unknown['id'] == 'formula/gone'
+    assert unknown['name'] == 'gone'
+    assert unknown['icon'][0] == 'themed'
+
+
+@pytest.mark.parametrize('result, name', [
+    ('cask/firefox', 'firefox'),
+    ('formula/python@3.12', 'python@3.12'),
+    ('formula/owner/tap/tool', 'owner/tap/tool'),
+])
+def test_icon_that_the_app_cached_is_found(shell, result, name):
+    assert shell.metas(result)[0]['icon'][0] == 'themed'
+    # media.py names the file; the provider must find that same file.
+    path = shell.cache_dir / f'icon_{media._cache_slug(name)}.png'
+    path.write_bytes(b'\x89PNG fake icon bytes')
+    assert shell.metas(result)[0]['icon'][0] == 'file'
+
+
+def test_launch_search_sends_the_search_route(shell):
+    shell.call('LaunchSearch', '(asu)', ['video', 'editor'], 0)
+    shell.call('LaunchSearch', '(asu)', ['tap/x', '100%'], 0)
+    assert shell.links == ['search/video%20editor', 'search/tap%2Fx%20100%25']
+
+
+def test_unknown_method_returns_an_error(shell):
+    assert shell.call('UnknownMethod').error is not None
 
 
 def test_search_provider_export():
