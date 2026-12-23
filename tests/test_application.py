@@ -1,10 +1,15 @@
 # test_application.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import json
 import os
 import pytest
+import signal
+import socket
+import subprocess
 import sys
-from gi.repository import GLib, Gio, Gtk
+import tempfile
+from gi.repository import GLib, Gio
 from tavern.application import TavernApplication
 
 def test_application_command_line(tmp_path, monkeypatch):
@@ -146,84 +151,74 @@ def test_command_line_links_keep_their_kind(tmp_path, monkeypatch, args, package
     assert (app._package_to_open, app._package_kind, app._search_to_open) == (package, kind, query)
 
 
-@pytest.fixture
-def session_bus_client():
-    """A private session bus connection, separate from the one GApplication uses."""
-    try:
-        address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
-        connection = Gio.DBusConnection.new_for_address_sync(
-            address,
-            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
-            | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
-            None, None)
-    except GLib.Error as error:
-        pytest.skip(f'no session bus available: {error.message}')
-    yield connection
-    connection.close_sync(None)
-
-
-def test_session_bus_open_delivers_links_to_window(tmp_path, monkeypatch, session_bus_client):
-    """org.freedesktop.Application.Open reaches the window from another connection."""
-    received = []
-
-    class StubWindow(Gtk.ApplicationWindow):
-        def __init__(self, application, package_to_open, package_kind):
-            super().__init__(application=application)
-            received.append(('package', package_kind, package_to_open))
-
-        def open_search(self, query):
-            received.append(('search', query))
-
-        def get_display(self):
-            return None  # keeps the app stylesheet off the shared test display
-
-        def present(self):
-            pass
-
-    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
-    monkeypatch.setattr('tavern.application.TavernWindow', StubWindow)
-    # Its timers would outlive this test and refresh the real catalog.
-    monkeypatch.setattr(TavernApplication, 'start_background_refresher', lambda self: None)
-    app = TavernApplication(application_id=f'org.tunaos.tavern.TestOpen{os.getpid()}')
-
-    uris = ['brew://cask/docker', 'brew://search/video%20editor']
-    errors = []
-
-    def open_next():
-        if not uris:
-            app.quit()
-            return GLib.SOURCE_REMOVE
-        session_bus_client.call(
-            app.get_application_id(), app.get_dbus_object_path(),
-            'org.freedesktop.Application', 'Open',
-            GLib.Variant('(asa{sv})', ([uris.pop(0)], {})),
-            None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, on_reply)
-        return GLib.SOURCE_REMOVE
-
-    def on_reply(connection, result):
+def _open_over_session_bus(tmp_path, uris, timeout=60, **env):
+    """Run session_bus_open_probe.py and return its result. Kill it after ``timeout``."""
+    result_file = tmp_path / 'result.json'
+    log_file = tmp_path / 'probe.log'
+    command = [
+        sys.executable, '-X', 'faulthandler',
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'session_bus_open_probe.py'),
+        str(result_file), *uris]
+    probe_env = {
+        **os.environ,
+        'XDG_CACHE_HOME': str(tmp_path),
+        # GTK startup waits for these services when the bus can activate them.
+        'ADW_DISABLE_PORTAL': '1',
+        'GDK_DEBUG': 'no-portals',
+        'GTK_A11Y': 'none',
+        'GSETTINGS_BACKEND': 'memory',
+        **env,
+    }
+    # A file, not a pipe: nothing the probe starts can keep us waiting for EOF.
+    with log_file.open('wb') as log:
+        probe = subprocess.Popen(command, env=probe_env, stdout=log, stderr=log)
         try:
-            connection.call_finish(result)
-        except GLib.Error as error:
-            errors.append(error.message)
-            app.quit()
-        else:
-            open_next()
+            returncode = probe.wait(timeout)
+        except subprocess.TimeoutExpired:
+            returncode = None
+            probe.send_signal(signal.SIGABRT)  # faulthandler logs where it was stuck
+            try:
+                probe.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+        finally:
+            if probe.poll() is None:
+                probe.kill()
+                probe.wait()
+    output = log_file.read_text(errors='replace')
+    if returncode is None:
+        pytest.fail(f'session bus probe timed out after {timeout} s:\n{output}')
+    assert returncode == 0, output
+    result = json.loads(result_file.read_text())
+    if 'skip' in result:
+        pytest.skip(f'no session bus available: {result["skip"]}')
+    return result
 
-    def on_timeout():
-        errors.append('timed out')
-        app.quit()
-        return GLib.SOURCE_CONTINUE  # the finally block removes it
 
-    # The idle callback runs once the main loop does, after the name is owned.
-    GLib.idle_add(open_next)
-    timeout_id = GLib.timeout_add_seconds(15, on_timeout)
-    try:
-        # Same argument as the D-Bus service file: register, but do not activate.
-        app.run(['tavern', '--gapplication-service'])
-    finally:
-        GLib.source_remove(timeout_id)
-        for window in app.get_windows():
-            window.destroy()
+def test_session_bus_open_delivers_links_to_window(tmp_path):
+    """org.freedesktop.Application.Open reaches the window from another connection."""
+    result = _open_over_session_bus(
+        tmp_path, ['brew://cask/docker', 'brew://search/video%20editor'])
+    assert result == {
+        'errors': [],
+        'received': [['package', 'cask', 'docker'], ['search', 'video editor']],
+    }
 
-    assert errors == []
-    assert received == [('package', 'cask', 'docker'), ('search', 'video editor')]
+
+def test_session_bus_open_skips_without_a_bus(tmp_path):
+    address = f'unix:path={tmp_path}/no-bus'
+    with pytest.raises(pytest.skip.Exception, match='no session bus available'):
+        _open_over_session_bus(
+            tmp_path, ['brew://cask/docker'], DBUS_SESSION_BUS_ADDRESS=address)
+
+
+def test_session_bus_open_is_killed_when_the_bus_never_answers(tmp_path):
+    """A blocked D-Bus call stops the main loop, so only a kill bounds the wait."""
+    with tempfile.TemporaryDirectory() as directory, socket.socket(socket.AF_UNIX) as silent:
+        path = os.path.join(directory, 'bus')  # tmp_path can exceed the socket path limit
+        silent.bind(path)
+        silent.listen()
+        with pytest.raises(pytest.fail.Exception, match='timed out after 3 s'):
+            _open_over_session_bus(
+                tmp_path, ['brew://cask/docker'], timeout=3,
+                DBUS_SESSION_BUS_ADDRESS=f'unix:path={path}')
