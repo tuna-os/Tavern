@@ -10,6 +10,12 @@ import gi
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import GLib, GdkPixbuf
 
+try:
+    gi.require_version('Gly', '2')
+    from gi.repository import Gly
+except (ImportError, ValueError):
+    Gly = None  # GdkPixbuf here decodes with its own loaders
+
 from .backend_icons import ico_to_png as _ico_to_png
 from .cache_policy import cache_manager_for
 from .url_security import assert_safe_media_url, build_safe_opener
@@ -20,8 +26,12 @@ _log = get_logger('media')
 # Media payloads are attacker-influenced (they come from URLs listed in
 # READMEs of arbitrary third-party taps/packages). Cap the download so a
 # malicious README pointing at a multi-GB image is a failed fetch, not an
-# OOM / decompression-bomb on the caller's machine.
+# OOM on the caller's machine.
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MiB — plenty for any real icon/screenshot
+
+# The byte cap does not bound the decode: a PNG of a few kilobytes can state any
+# width and height, and the decoder allocates every pixel it states (#466).
+MAX_IMAGE_PIXELS = 4096 * 4096  # at most 64 MiB for one decoded image
 
 # Package names flow into cache filenames. They can come from a malicious
 # tap's formula/cask .rb (``cask "../../../../foo"``) or a crafted Brewfile,
@@ -156,6 +166,69 @@ def _read_capped(resp):
     return bytes(data)
 
 
+class ImageTooLargeError(ValueError):
+    """The image states more pixels than MAX_IMAGE_PIXELS."""
+
+
+def _check_stated_size(width, height):
+    if width * height > MAX_IMAGE_PIXELS:
+        raise ImageTooLargeError(f'image states {width}x{height} pixels')
+
+
+def _decode_image(data, fit=None):
+    """Decode image bytes to a pixbuf; refuse an image over the pixel cap.
+
+    ``fit`` is an optional ``(width, height)`` box. The image is scaled to it
+    and keeps its aspect ratio.
+
+    Two checks, because GdkPixbuf has two kinds of decoder. Its own loaders
+    emit ``size-prepared`` before they allocate the pixels, and a size of zero
+    stops them. A GdkPixbuf that decodes through glycin (2.44 and later, as in
+    the GNOME runtime) ignores the zero size, and its ``get_file_info()``
+    decodes the full image. There, glycin itself reads the size from the header.
+    """
+    if Gly is not None:
+        try:
+            image = Gly.Loader.new_for_bytes(GLib.Bytes.new(data)).load()
+        except GLib.GError as e:
+            # Not a format glycin knows, or glycin cannot run here. GdkPixbuf
+            # then fails in the same way, or uses its own loaders.
+            _log.debug('glycin could not read the image size: %s', e)
+        else:
+            _check_stated_size(image.get_width(), image.get_height())
+
+    refused = []
+
+    def on_size_prepared(loader, width, height):
+        try:
+            _check_stated_size(width, height)
+        except ImageTooLargeError as e:
+            refused.append(e)
+            loader.set_size(0, 0)
+            return
+        if fit:
+            scale = min(fit[0] / width, fit[1] / height)
+            loader.set_size(max(1, round(width * scale)), max(1, round(height * scale)))
+
+    loader = GdkPixbuf.PixbufLoader()
+    loader.connect('size-prepared', on_size_prepared)
+    try:
+        loader.write(data)
+        loader.close()
+    except GLib.GError:
+        if not refused:
+            raise
+    if refused:
+        raise refused[0]
+    return loader.get_pixbuf()
+
+
+def _load_cached_image(path, width, height):
+    """Decode a cached image file, scaled to fit ``width`` x ``height``."""
+    with open(path, 'rb') as f:
+        return _decode_image(_read_capped(f), fit=(width, height))
+
+
 # Media fetches go through this redirect-aware opener (see
 # url_security.build_safe_opener): it re-validates every 3xx target, so a
 # public HTTPS site cannot hand the client off to http://127.0.0.1 or an
@@ -198,10 +271,7 @@ class MediaMixin:
             req = Request(url, headers={'User-Agent': 'Tavern/0.1'})
             with urlopen(req, timeout=8) as resp:
                 data = _read_capped(resp)
-            loader = GdkPixbuf.PixbufLoader()
-            loader.write(data)
-            loader.close()
-            pb = loader.get_pixbuf()
+            pb = _decode_image(data)
             if pb:
                 return pb.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
         except Exception as e:
@@ -240,7 +310,7 @@ class MediaMixin:
 
         if os.path.exists(icon_path):
             try:
-                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_path, 64, 64, True)
+                pixbuf = _load_cached_image(icon_path, 64, 64)
                 _log.debug('Loaded cached icon for %s: %dx%d', package.name, pixbuf.get_width(), pixbuf.get_height())
                 return pixbuf
             except Exception as e:
@@ -315,10 +385,7 @@ class MediaMixin:
                         else:
                             continue  # Unusable ICO — skip to next source
 
-                    loader = GdkPixbuf.PixbufLoader()
-                    loader.write(data)
-                    loader.close()
-                    pixbuf = loader.get_pixbuf()
+                    pixbuf = _decode_image(data)
                     if pixbuf:
                         pixbuf = pixbuf.scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR)
                         cache_manager_for(self).atomic_write_bytes(icon_path, data)
@@ -451,7 +518,7 @@ class MediaMixin:
 
         if os.path.exists(screenshot_path):
             try:
-                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(screenshot_path, 800, 600, True)
+                pixbuf = _load_cached_image(screenshot_path, 800, 600)
                 GLib.idle_add(callback, package, pixbuf)
                 return
             except Exception:
@@ -474,12 +541,9 @@ class MediaMixin:
                 with urlopen(req, timeout=10) as resp:
                     data = _read_capped(resp)
                     if len(data) > 100:
-                        cache_manager_for(self).atomic_write_bytes(screenshot_path, data)
-                        loader = GdkPixbuf.PixbufLoader()
-                        loader.write(data)
-                        loader.close()
-                        pixbuf = loader.get_pixbuf()
+                        pixbuf = _decode_image(data)
                         if pixbuf:
+                            cache_manager_for(self).atomic_write_bytes(screenshot_path, data)
                             pixbuf = pixbuf.scale_simple(800, 600, GdkPixbuf.InterpType.BILINEAR)
                             GLib.idle_add(callback, package, pixbuf)
                             return

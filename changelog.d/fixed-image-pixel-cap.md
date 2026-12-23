@@ -1,0 +1,1 @@
+An icon, avatar or screenshot that states more than 16 megapixels (4096 x 4096) is now refused before its pixels are decoded, so a small image file can no longer make Tavern use gigabytes of memory. A screenshot is cached only after it decodes.

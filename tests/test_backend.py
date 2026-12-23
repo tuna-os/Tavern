@@ -1025,6 +1025,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                pass
             def write(self, data):
                 pass
             def close(self):
@@ -1037,7 +1039,6 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale', lambda *args, **kwargs: MockLoader().get_pixbuf())
 
         # Mock urllib.request.urlopen to return dummy image data
         class MockResponse:
@@ -1131,6 +1132,8 @@ class TestBrewBackendExtensions:
         # Mock GdkPixbuf.PixbufLoader
         from gi.repository import GdkPixbuf
         class MockLoader:
+            def connect(self, signal, handler):
+                pass
             def write(self, data):
                 pass
             def close(self):
@@ -1143,7 +1146,6 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale', lambda *args, **kwargs: MockLoader().get_pixbuf())
 
         # Mock urlopen
         class MockResponse:
