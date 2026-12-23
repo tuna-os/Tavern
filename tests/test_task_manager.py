@@ -355,3 +355,9 @@ class TestTaskOperation:
 
     def test_upgrade_title(self):
         assert TaskOperation.title(TaskOperation.UPGRADE, 'fd') == 'Upgrading fd'
+
+    def test_unknown_operation_has_a_fallback_title(self):
+        """submit() and submit_many() take any operation, so its title must not raise."""
+        packages = [Package({'name': name}, 'formula') for name in ('fd', 'jq')]
+        assert Task(packages[0], 'rebuild').title == 'Rebuild fd'
+        assert Task(packages[0], 'rebuild', packages=packages).title == 'Rebuild 2 packages'

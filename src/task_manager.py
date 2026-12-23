@@ -77,12 +77,15 @@ class TaskOperation:
 
     @staticmethod
     def title(op, name):
-        """Title of *op* on one package. Whole phrases, so a catalog can reorder them."""
+        """Title of *op* on one package. Whole phrases, so a catalog can reorder them.
+
+        An operation without its own phrase shows its capitalized name.
+        """
         return {
             TaskOperation.INSTALL: _('Installing {name}'),
             TaskOperation.REMOVE: _('Removing {name}'),
             TaskOperation.UPGRADE: _('Upgrading {name}'),
-        }[op].format(name=name)
+        }.get(op, _('{operation} {name}')).format(operation=op.title(), name=name)
 
     @staticmethod
     def batch_title(op, count):
@@ -94,7 +97,9 @@ class TaskOperation:
                 'Removing {count} package', 'Removing {count} packages', count),
             TaskOperation.UPGRADE: ngettext(
                 'Upgrading {count} package', 'Upgrading {count} packages', count),
-        }[op].format(count=count)
+        }.get(op, ngettext(
+            '{operation} {count} package', '{operation} {count} packages', count),
+        ).format(operation=op.title(), count=count)
 
 
 # "X was installed from tap A but you are trying to install from tap B"

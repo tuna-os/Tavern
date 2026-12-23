@@ -450,7 +450,7 @@ class MaintenancePage(Adw.NavigationPage):
             'start': _('Start: {name}'),
             'stop': _('Stop: {name}'),
             'restart': _('Restart: {name}'),
-        }[action].format(name=name)
+        }.get(action, f'{label}: {{name}}').format(name=name)
 
         def execute():
             task = self._manager.submit_command(('services', action, name), title)

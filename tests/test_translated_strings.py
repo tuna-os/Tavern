@@ -191,6 +191,17 @@ def test_service_task_title_is_one_translatable_phrase(catalog, monkeypatch, act
     assert titles == ['redis <verb>']
 
 
+def test_unknown_service_action_keeps_its_label_as_title(monkeypatch):
+    titles = []
+    monkeypatch.setattr(maintenance_page, 'show_command',
+                        lambda _root, title, *_args, **_kwargs: titles.append(title))
+    page = SimpleNamespace(get_root=lambda: None)
+
+    maintenance_page.MaintenancePage._service_action(page, 'redis', 'kill', 'Kill')
+
+    assert titles == ['Kill: redis']
+
+
 def test_version_history_title_is_translated(catalog, monkeypatch):
     catalog(version_history_dialog, {'Version History: {name}': '{name} <history>'})
     dialog_class = version_history_dialog.TavernVersionHistoryDialog
