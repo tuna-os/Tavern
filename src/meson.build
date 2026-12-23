@@ -66,6 +66,7 @@ tavern_sources = [
   'backend_cache.py',
   'backend_remote.py',
   'backend_state.py',
+  'backend_transport.py',
   'visual_state.py',
   'visual_fixture.py',
   'backend_ui.py',

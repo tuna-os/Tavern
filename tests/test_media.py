@@ -17,6 +17,7 @@ import socket
 from urllib.request import Request
 import pytest
 import tavern.url_security as us
+from tavern import backend_transport
 
 import tavern.media as media_mod
 from tavern.media import MediaMixin
@@ -102,7 +103,7 @@ def fake_github_readme(monkeypatch):
         '![travis](https://travis-ci.org/BurntSushi/ripgrep.svg?branch=master)\n'
         '![svg](https://raw.githubusercontent.com/BurntSushi/ripgrep/master/icon.svg)\n'
     )
-    monkeypatch.setattr(media_mod, 'urlopen',
+    monkeypatch.setattr(backend_transport, 'media_urlopen',
                         _urlopen([('raw.githubusercontent.com', _FakeResp(readme.encode()))]))
     return readme
 
@@ -200,7 +201,7 @@ class TestFetchReadmeImages:
 
     def test_no_github_url_returns_empty(self, host, monkeypatch):
         calls = []
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
         pkg = _pkg(homepage='https://example.com/not-github')
         assert host._fetch_readme_images(pkg) == []
         assert calls == []
@@ -209,7 +210,7 @@ class TestFetchReadmeImages:
         def boom(*a, **k):
             raise OSError('network down')
 
-        monkeypatch.setattr(media_mod, 'urlopen', boom)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', boom)
         pkg = _pkg(homepage='https://github.com/user/repo')
         assert host._fetch_readme_images(pkg) == []
         assert pkg._readme_images == []  # marked attempted
@@ -220,7 +221,7 @@ class TestFetchReadmeImages:
 
     def test_markdown_img_without_alt(self, host, monkeypatch):
         readme = '![x](https://example.com/a.png)\n![alt text with spaces](https://example.com/b.png)\n'
-        monkeypatch.setattr(media_mod, 'urlopen',
+        monkeypatch.setattr(backend_transport, 'media_urlopen',
                             _urlopen([('raw.githubusercontent.com', _FakeResp(readme.encode()))]))
         pkg = _pkg(homepage='https://github.com/o/r')
         imgs = host._fetch_readme_images(pkg)
@@ -236,27 +237,27 @@ class TestFindFaviconUrl:
         <link rel="apple-touch-icon" href="https://cdn.example.com/apple-180.png">
         <link rel="icon" type="image/png" href="/favicon.png">
         </head></html>'''
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([('example.com', _FakeResp(html))]))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([('example.com', _FakeResp(html))]))
         assert host._find_favicon_url('https://example.com') == 'https://cdn.example.com/apple-180.png'
 
     def test_png_preferred_over_ico(self, host, monkeypatch):
         html = b'<html><head><link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" href="/favicon.png"></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([('example.com', _FakeResp(html))]))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([('example.com', _FakeResp(html))]))
         assert host._find_favicon_url('https://example.com') == 'https://example.com/favicon.png'
 
     def test_relative_href_resolved_against_origin(self, host, monkeypatch):
         html = b'<html><head><link rel="icon" type="image/png" href="/static/icon.png"></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([('example.com', _FakeResp(html))]))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([('example.com', _FakeResp(html))]))
         assert host._find_favicon_url('https://example.com/blog/index.html') == 'https://example.com/static/icon.png'
 
     def test_data_uri_href_skipped(self, host, monkeypatch):
         html = b'<html><head><link rel="icon" href="data:image/png;base64,AAAA"></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([('example.com', _FakeResp(html))]))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([('example.com', _FakeResp(html))]))
         assert host._find_favicon_url('https://example.com') is None
 
     def test_fallback_favicon_png(self, host, monkeypatch):
         html = b'<html><head></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('example.com/favicon.png', _FakeResp(b'x' * 300)),
             ('example.com', _FakeResp(html)),
         ]))
@@ -273,19 +274,19 @@ class TestFindFaviconUrl:
                 return _FakeResp(b'y' * 300)
             return _FakeResp(html)
 
-        monkeypatch.setattr(media_mod, 'urlopen', urlopen)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', urlopen)
         assert host._find_favicon_url('https://example.com') == 'https://example.com/favicon.ico'
 
     def test_small_fallback_file_rejected(self, host, monkeypatch):
         html = b'<html><head></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('example.com/favicon.png', _FakeResp(b'x')),  # content-length 1, below threshold
             ('example.com', _FakeResp(html)),
         ]))
         assert host._find_favicon_url('https://example.com') is None
 
     def test_network_error_returns_none(self, host, monkeypatch):
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: (_ for _ in ()).throw(OSError('down')))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: (_ for _ in ()).throw(OSError('down')))
         assert host._find_favicon_url('https://example.com') is None
 
 
@@ -293,7 +294,7 @@ class TestFindFaviconUrl:
 
 class TestFetchReadmeThread:
     def test_readme_found(self, host, idle, monkeypatch):
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('README.md', _FakeResp(b'# hello readme')),
         ]))
         pkg = _pkg(homepage='https://github.com/o/r')
@@ -306,7 +307,7 @@ class TestFetchReadmeThread:
 
     def test_no_owner_passes_none(self, host, idle, monkeypatch):
         calls = []
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
         pkg = _pkg(homepage='https://example.com/plain')
         results = []
         host._fetch_readme_thread(pkg, lambda p, t: results.append((p, t)))
@@ -324,7 +325,7 @@ class TestFetchReadmeThread:
                 return _FakeResp(b'lowercase readme')
             raise OSError(url)
 
-        monkeypatch.setattr(media_mod, 'urlopen', urlopen)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', urlopen)
         pkg = _pkg(homepage='https://github.com/o/r')
         results = []
         host._fetch_readme_thread(pkg, lambda p, t: results.append((p, t)))
@@ -340,7 +341,7 @@ class TestFetchReadmeThread:
             urls.append(req.full_url)
             return _FakeResp(b'# readme')
 
-        monkeypatch.setattr(media_mod, 'urlopen', urlopen)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', urlopen)
         pkg = _pkg(homepage=f'https://github.com/o/{repo}')
         host._fetch_readme_thread(pkg, lambda p, t: None)
         assert urls and f'/o/{repo}/' in urls[0]
@@ -359,14 +360,14 @@ class TestFetchIcon:
         with open(icon_path, 'wb') as f:
             f.write(b'cached')
 
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: (_ for _ in ()).throw(AssertionError('no network')))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: (_ for _ in ()).throw(AssertionError('no network')))
         pkg = _pkg(name='ripgrep')
         result = host._fetch_icon(pkg)
         assert result is stub_pixbuf_loader
 
     def test_explicit_icon_url_used_first(self, host, monkeypatch, stub_pixbuf_loader):
         data = self._png_bytes()
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('icons.example.com', _FakeResp(data, headers={'Content-Type': 'image/png'})),
         ]))
         pkg = _pkg(name='app', icon_url='https://icons.example.com/app.png')
@@ -376,7 +377,7 @@ class TestFetchIcon:
 
     def test_github_avatar_appended_for_github_homepage(self, host, monkeypatch, stub_pixbuf_loader):
         data = self._png_bytes()
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('github.com', _FakeResp(data, headers={'Content-Type': 'image/png'})),
         ]))
         pkg = _pkg(name='cli', homepage='https://github.com/owner/cli',
@@ -385,7 +386,7 @@ class TestFetchIcon:
         assert result is not None
 
     def test_short_payload_filtered(self, host, monkeypatch):
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('example.com', _FakeResp(b'tiny')),  # < 200 bytes → skipped
             ('s2.google.com', _FakeResp(b'tiny')),
         ]))
@@ -394,7 +395,7 @@ class TestFetchIcon:
 
     def test_no_icon_sources_returns_none(self, host, monkeypatch):
         calls = []
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: calls.append(1) or _FakeResp(b''))
         pkg = _pkg(name='app')  # no homepage, no icon_url, no source_url
         assert host._fetch_icon(pkg) is None
 
@@ -403,7 +404,7 @@ class TestFetchIcon:
         png = b'\x89PNG\r\n\x1a\n' + b'1' * 300
         ico = struct_pack_ico(png)
         html = b'<html><head><link rel="icon" href="/favicon.ico"></head></html>'
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('example.com/favicon.ico', _FakeResp(ico, headers={'Content-Type': 'image/x-icon'})),
             ('example.com', _FakeResp(html)),
         ]))
@@ -430,7 +431,7 @@ class TestFetchAvatarPixbuf:
             seen.append(req.full_url)
             return _FakeResp(b'\x89PNG\r\n\x1a\n' + b'0' * 300)
 
-        monkeypatch.setattr(media_mod, 'urlopen', fake_urlopen)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', fake_urlopen)
         pb = host.fetch_avatar_pixbuf('owner', size=36)
         assert pb is not None
         assert (pb.get_width(), pb.get_height()) == (36, 36)
@@ -438,14 +439,14 @@ class TestFetchAvatarPixbuf:
 
     def test_oversized_avatar_is_rejected(self, host, monkeypatch, stub_pixbuf_loader):
         big = b'x' * (media_mod.MAX_IMAGE_BYTES + 1)
-        monkeypatch.setattr(media_mod, 'urlopen', lambda req, timeout=None: _FakeResp(big))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda req, timeout=None: _FakeResp(big))
         assert host.fetch_avatar_pixbuf('owner') is None
 
     def test_fetch_error_returns_none(self, host, monkeypatch):
         def boom(req, timeout=None):
             raise OSError('offline')
 
-        monkeypatch.setattr(media_mod, 'urlopen', boom)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', boom)
         assert host.fetch_avatar_pixbuf('owner') is None
 
 
@@ -465,7 +466,7 @@ class TestFetchScreenshot:
 
     def test_download_saves_and_returns(self, host, idle, monkeypatch, stub_pixbuf_loader):
         data = b'\xff\xd8\xff\xe0' + b'2' * 500  # fake jpeg > 100 bytes
-        monkeypatch.setattr(media_mod, 'urlopen', _urlopen([
+        monkeypatch.setattr(backend_transport, 'media_urlopen', _urlopen([
             ('tavern-metadata', _FakeResp(data, headers={'Content-Type': 'image/jpeg'})),
         ]))
         pkg = _pkg(name='app')
@@ -479,7 +480,7 @@ class TestFetchScreenshot:
         assert open(saved, 'rb').read() == data
 
     def test_all_sources_fail_passes_none(self, host, idle, monkeypatch):
-        monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: (_ for _ in ()).throw(OSError('down')))
+        monkeypatch.setattr(backend_transport, 'media_urlopen', lambda *a, **k: (_ for _ in ()).throw(OSError('down')))
         pkg = _pkg(name='app')
         results = []
         host._fetch_screenshot_thread(pkg, lambda p, s: results.append((p, s)))
@@ -545,7 +546,7 @@ class TestStatedSizeCap:
     def serve(self, monkeypatch):
         def _serve(size):
             data = _grey_png(*size)
-            monkeypatch.setattr(media_mod, 'urlopen', lambda req, timeout=None: _FakeResp(data))
+            monkeypatch.setattr(backend_transport, 'media_urlopen', lambda req, timeout=None: _FakeResp(data))
             return data
         return _serve
 
@@ -553,7 +554,7 @@ class TestStatedSizeCap:
     def offline(self, monkeypatch):
         def refuse(req, timeout=None):
             raise OSError('offline')
-        monkeypatch.setattr(media_mod, 'urlopen', refuse)
+        monkeypatch.setattr(backend_transport, 'media_urlopen', refuse)
 
     @staticmethod
     def _cache(host, name, size):
@@ -1033,9 +1034,9 @@ class TestMediaUrlopenValidation:
             called.append(req)
             return _FakeResp(b'x' * 300)
 
-        monkeypatch.setattr(media_mod._MEDIA_OPENER, 'open', fake_open)
+        monkeypatch.setattr(backend_transport._MEDIA_OPENER, 'open', fake_open)
         with pytest.raises(ValueError):
-            media_mod.urlopen(Request('http://127.0.0.1/secret'))
+            backend_transport.media_urlopen(Request('http://127.0.0.1/secret'))
         assert called == []  # never reached the network
 
     def test_allows_safe_and_connects(self, monkeypatch):
@@ -1045,8 +1046,8 @@ class TestMediaUrlopenValidation:
             called.append(req.full_url)
             return _FakeResp(b'x' * 300)
 
-        monkeypatch.setattr(media_mod._MEDIA_OPENER, 'open', fake_open)
-        media_mod.urlopen(Request('https://raw.githubusercontent.com/o/r/HEAD/x.png'))
+        monkeypatch.setattr(backend_transport._MEDIA_OPENER, 'open', fake_open)
+        backend_transport.media_urlopen(Request('https://raw.githubusercontent.com/o/r/HEAD/x.png'))
         assert called == ['https://raw.githubusercontent.com/o/r/HEAD/x.png']
 
     def test_pins_resolved_ip_on_request(self, monkeypatch):
@@ -1059,8 +1060,8 @@ class TestMediaUrlopenValidation:
             captured_req.append(req)
             return _FakeResp(b'x' * 300)
 
-        monkeypatch.setattr(media_mod._MEDIA_OPENER, 'open', fake_open)
-        media_mod.urlopen('https://public.example/a.png')
+        monkeypatch.setattr(backend_transport._MEDIA_OPENER, 'open', fake_open)
+        backend_transport.media_urlopen('https://public.example/a.png')
         assert len(captured_req) == 1
         assert captured_req[0]._pinned_ip == '93.184.216.34'
 
@@ -1118,7 +1119,7 @@ class TestDnsRebindingDefense:
         assert conn.host == 'rebinding.example'
 
     def test_module_opener_connects_to_pinned_ip(self, monkeypatch):
-        """media.urlopen goes through PinnedHTTPSHandler.https_open and the
+        """media_urlopen goes through PinnedHTTPSHandler.https_open and the
         stdlib do_open path, and the socket targets the validated address."""
         import http.client
         import urllib.error
@@ -1138,7 +1139,7 @@ class TestDnsRebindingDefense:
         monkeypatch.setattr(http.client.socket, 'create_connection', refuse)
 
         with pytest.raises(urllib.error.URLError):
-            media_mod.urlopen('https://rebinding.example/icon.png', timeout=5)
+            backend_transport.media_urlopen('https://rebinding.example/icon.png', timeout=5)
         assert connected_addrs == [('93.184.216.34', 443)]
 
     def test_tunnel_connects_to_proxy_not_pinned_ip(self):
@@ -1235,7 +1236,7 @@ class TestMediaUrlopenRedirectEndToEnd:
             req = Request(f'http://127.0.0.1:{port}/go',
                           headers={'X-Redirect': f'http://127.0.0.1:{port}/secret'})
             with pytest.raises(ValueError):
-                media_mod._MEDIA_OPENER.open(req, timeout=5)
+                backend_transport._MEDIA_OPENER.open(req, timeout=5)
         finally:
             httpd.shutdown()
             t.join(timeout=5)

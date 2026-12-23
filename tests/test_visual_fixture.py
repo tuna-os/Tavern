@@ -35,8 +35,8 @@ def user_cache(monkeypatch, tmp_path):
 def fixture_mode(monkeypatch, user_cache):
     def refuse(*args, **_kwargs):
         raise AssertionError(f'fixture mode used the network: {args}')
-    for module in ('backend_remote', 'taps', 'media'):
-        monkeypatch.setattr(f'tavern.{module}.urlopen', refuse)
+    for name in ('urlopen', 'media_urlopen'):
+        monkeypatch.setattr(f'tavern.backend_transport.{name}', refuse)
     monkeypatch.setenv(ENV, str(FIXTURE))
     monkeypatch.setattr(be, 'IN_FLATPAK', True)
     monkeypatch.setattr(be, 'BREW_BIN', str(FIXTURE / 'brew'))

@@ -54,9 +54,9 @@ _IMPORTED_NAMES = {
 #   fixed_names: for builder=None, names the command line may mention (constants only)
 SITES = {
     ('backend_remote.py', 'get_package_info'): dict(calls=1, builder='info_args'),
-    ('backend_state.py', '_get_installed'): dict(calls=2, builder=None, fixed_names={'_brew_cmd'}),
-    ('backend_state.py', '_check_outdated'): dict(calls=1, builder=None, fixed_names={'_brew_cmd'}),
-    ('backend_state.py', '_load_pinned'): dict(calls=1, builder=None, fixed_names={'_brew_cmd'}),
+    ('backend_state.py', '_get_installed'): dict(calls=2, builder=None, fixed_names={'backend_transport._brew_cmd'}),
+    ('backend_state.py', '_check_outdated'): dict(calls=1, builder=None, fixed_names={'backend_transport._brew_cmd'}),
+    ('backend_state.py', '_load_pinned'): dict(calls=1, builder=None, fixed_names={'backend_transport._brew_cmd'}),
     ('backend_state.py', '_run_pin_operation'): dict(calls=1, builder='pin_args'),
     ('brew_commands.py', 'run_read'): dict(calls=1, builder='run_read_args'),
     ('brew_env.py', '_find_brew'): dict(calls=2, builder=None, fixed_names={'script'}),
@@ -64,7 +64,7 @@ SITES = {
     ('external_links.py', 'open_flatpak_app_page'): dict(calls=1, builder='appstream_open_argv'),
     ('external_links.py', 'open_web_link'): dict(calls=1, builder='web_link_uri'),
     ('task_manager.py', '_run_task'): dict(calls=1, builder='operation_args'),
-    ('taps.py', '_read_trusted_taps'): dict(calls=1, builder=None, fixed_names={'_brew_cmd', 'timeout'}),
+    ('taps.py', '_read_trusted_taps'): dict(calls=1, builder=None, fixed_names={'backend_transport._brew_cmd', 'timeout'}),
     ('taps.py', '_trust_tap_thread'): dict(calls=1, builder='trust_args'),
     ('taps.py', '_untrust_tap_thread'): dict(calls=1, builder='trust_args'),
     ('taps.py', '_load_tap_trust_status_thread'): dict(calls=1, builder='tap_info_args'),
@@ -153,8 +153,14 @@ def test_fixed_command_lines_hold_no_outside_text():
         for call in found.get(key, []):
             if not call.args:
                 continue
-            names = {n.id for n in ast.walk(call.args[0]) if isinstance(n, ast.Name)}
-            attrs = [n for n in ast.walk(call.args[0]) if isinstance(n, (ast.Attribute, ast.Subscript, ast.JoinedStr))]
+            nodes = list(ast.walk(call.args[0]))
+            # A listed dotted name is one fixed name, not an attribute of a value.
+            fixed = [n for n in nodes if isinstance(n, ast.Attribute)
+                     and _dotted(n) in entry['fixed_names']]
+            skip = {id(part) for n in fixed for part in ast.walk(n)}
+            nodes = [n for n in nodes if id(n) not in skip]
+            names = {n.id for n in nodes if isinstance(n, ast.Name)}
+            attrs = [n for n in nodes if isinstance(n, (ast.Attribute, ast.Subscript, ast.JoinedStr))]
             extra = names - entry['fixed_names']
             if extra or attrs:
                 problems.append(f'{key[0]}:{call.lineno} {key[1]}() is listed as fixed but its '

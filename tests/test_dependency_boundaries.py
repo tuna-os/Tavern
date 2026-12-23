@@ -55,6 +55,53 @@ def test_backend_leaves_do_not_import_sibling_leaves():
     assert not violations, 'backend leaf imports sibling leaf: ' + ', '.join(violations)
 
 
+# backend_transport.py owns the brew command builder and the HTTP openers. The
+# leaves call them through the module (`backend_transport.urlopen(...)`), so a
+# test that patches backend_transport reaches every leaf. A from-import would
+# bind a second name that the patch does not reach.
+TRANSPORT_BYPASS = {
+    'urllib.request': {'urlopen', 'build_opener'},
+    'brew_env': {'build_command'},
+    'url_security': {'build_safe_opener'},
+    'backend_transport': {'_brew_cmd', 'urlopen', 'media_urlopen'},
+}
+
+
+def _transport_bypasses(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names = {alias.name for alias in node.names}
+            if names & TRANSPORT_BYPASS.get(node.module, set()):
+                yield node.lineno
+            elif node.module == 'urllib' and 'request' in names:
+                yield node.lineno
+        elif isinstance(node, ast.Import) and any(
+            alias.name == 'urllib.request' for alias in node.names
+        ):
+            yield node.lineno
+
+
+def test_backend_leaves_use_the_transport_module():
+    source_dir = Path(__file__).parents[1] / 'src'
+    violations = [
+        f'{filename}:{line}'
+        for filename in BACKEND_LEAVES
+        for line in _transport_bypasses(
+            ast.parse((source_dir / filename).read_text(encoding='utf-8')))
+    ]
+    assert not violations, 'backend leaf bypasses backend_transport: ' + ', '.join(violations)
+
+
+def test_transport_module_is_below_the_backend():
+    source = Path(__file__).parents[1] / 'src' / 'backend_transport.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            imported.update([node.module] if node.module else (a.name for a in node.names))
+    assert imported <= {'brew_env', 'url_security'}
+
+
 # docs/ARCHITECTURE.md: the backend is the only layer that uses the network.
 # A module that imports Gtk or Adw is a UI module and must not open sockets or
 # HTTP connections itself; it calls a backend method instead.

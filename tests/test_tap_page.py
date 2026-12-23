@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from gi.repository import Gtk, GLib, Adw
+from tavern import backend_transport
 from tavern.tap_page import TavernTapPage, _fetch_avatar_pixbuf
 from tavern.backend import Package, BrewBackend
 from tavern.package_tile import TavernPackageTile
@@ -77,7 +78,7 @@ def test_empty_trust_list_shows_sidebar_warning(monkeypatch):
     backend = BrewBackend()
     backend._tap_list = [{'name': 'user/tap', 'path': '/fake/path'}]
     backend._tap_packages = {}
-    monkeypatch.setattr(taps_mod, '_brew_cmd', lambda args: ['brew'] + args)
+    monkeypatch.setattr(backend_transport, '_brew_cmd', lambda args: ['brew'] + args)
     monkeypatch.setattr(taps_mod.subprocess, 'run', lambda cmd, **kwargs:
                         SimpleNamespace(returncode=0, stdout='{"taps": []}')
                         if cmd[1] == 'trust' else SimpleNamespace(returncode=1, stdout=''))
