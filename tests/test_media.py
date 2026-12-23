@@ -9,7 +9,9 @@
 
 import json
 import os
+import struct
 import threading
+import zlib
 from types import SimpleNamespace
 import socket
 from urllib.request import Request
@@ -128,7 +130,7 @@ def stub_pixbuf_loader(monkeypatch):
     """Make the download paths decode this module's stand-in payloads.
 
     After fetching, media.py decodes the bytes with a real
-    GdkPixbuf.PixbufLoader (icons at :135, screenshots at :303) and then calls
+    GdkPixbuf.PixbufLoader and then calls
     scale_simple() on the result. The payloads here are byte-count stand-ins —
     a PNG magic number followed by filler — so the real loader raises, the
     surrounding try/except swallows it, and the fetch returns None before the
@@ -140,6 +142,9 @@ def stub_pixbuf_loader(monkeypatch):
     real = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 4)
 
     class _FakeLoader:
+        def connect(self, signal, handler):
+            return 1
+
         def write(self, data):
             return True
 
@@ -150,6 +155,9 @@ def stub_pixbuf_loader(monkeypatch):
             return real
 
     monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', _FakeLoader)
+    # The size of a stand-in payload cannot be read, and media.py then refuses
+    # it where GdkPixbuf decodes through glycin.
+    monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', False)
     return real
 
 
@@ -346,18 +354,15 @@ class TestFetchIcon:
         # length checks and pixbuf loader, which is stubbed.
         return b'\x89PNG\r\n\x1a\n' + b'0' * 300
 
-    def test_cached_icon_used(self, host, monkeypatch):
+    def test_cached_icon_used(self, host, monkeypatch, stub_pixbuf_loader):
         icon_path = os.path.join(host._cache_dir, 'icon_ripgrep.png')
         with open(icon_path, 'wb') as f:
             f.write(b'cached')
 
-        pixbuf = GdkPixbuf.Pixbuf()
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale',
-                            staticmethod(lambda p, w, h, k: pixbuf))
         monkeypatch.setattr(media_mod, 'urlopen', lambda *a, **k: (_ for _ in ()).throw(AssertionError('no network')))
         pkg = _pkg(name='ripgrep')
         result = host._fetch_icon(pkg)
-        assert result is pixbuf
+        assert result is stub_pixbuf_loader
 
     def test_explicit_icon_url_used_first(self, host, monkeypatch, stub_pixbuf_loader):
         data = self._png_bytes()
@@ -445,21 +450,18 @@ class TestFetchAvatarPixbuf:
 
 
 class TestFetchScreenshot:
-    def test_cached_screenshot_used(self, host, idle, monkeypatch):
+    def test_cached_screenshot_used(self, host, idle, monkeypatch, stub_pixbuf_loader):
         shot = os.path.join(host._cache_dir, 'screenshot_app.jpg')
         with open(shot, 'wb') as f:
             f.write(b'cached-jpg')
 
-        pixbuf = GdkPixbuf.Pixbuf()
-        monkeypatch.setattr(GdkPixbuf.Pixbuf, 'new_from_file_at_scale',
-                            staticmethod(lambda p, w, h, k: pixbuf))
         pkg = _pkg(name='app')
         results = []
         host._fetch_screenshot_thread(pkg, lambda p, s: results.append((p, s)))
         fn, args, _ = idle[-1]
         fn(*args)
         assert args[0] is pkg
-        assert args[1] is pixbuf
+        assert args[1] is stub_pixbuf_loader
 
     def test_download_saves_and_returns(self, host, idle, monkeypatch, stub_pixbuf_loader):
         data = b'\xff\xd8\xff\xe0' + b'2' * 500  # fake jpeg > 100 bytes
@@ -484,6 +486,265 @@ class TestFetchScreenshot:
         fn, args, _ = idle[-1]
         fn(*args)
         assert args[1] is None
+
+
+# ─── stated-size cap ──────────────────────────────────────────────────────────
+
+def _grey_png(width, height):
+    """A valid 1-bit grey PNG. The pixels are all zero, so the file is small."""
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+
+    row = bytes(1 + (width + 7) // 8)
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 1, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(row * height, 9))
+            + chunk(b'IEND', b''))
+
+
+AT_CAP = (4096, 4096)
+OVER_CAP = (4097, 4096)
+
+
+@pytest.fixture(params=['glycin', 'header', 'size-prepared'])
+def size_source(request, monkeypatch):
+    """Run a test with each of the three ways to learn the stated size."""
+    if request.param == 'glycin':
+        if media_mod.Gly is None:
+            pytest.skip('no Gly typelib on this system')
+        return
+    monkeypatch.setattr(media_mod, 'Gly', None)
+    if request.param == 'size-prepared':
+        if media_mod._PIXBUF_USES_GLYCIN:
+            pytest.skip('GdkPixbuf decodes through glycin, which ignores set_size(0, 0)')
+        monkeypatch.setattr(media_mod, '_header_size', lambda data: None)
+
+
+@pytest.fixture
+def real_decoder():
+    """Skip where GdkPixbuf cannot decode at all.
+
+    Under flatpak-builder --run, glycin cannot start its sandboxed loader
+    (see test_bgra_dib_conversion in test_backend.py).
+    """
+    loader = GdkPixbuf.PixbufLoader()
+    try:
+        loader.write(_grey_png(8, 8))
+        loader.close()
+    except media_mod.GLib.GError as e:
+        if 'glycin' not in str(e) and 'Loader process exited early' not in str(e):
+            raise
+        pytest.skip('glycin cannot start its loader here')
+
+
+@pytest.mark.usefixtures('real_decoder', 'size_source')
+class TestStatedSizeCap:
+    """Real images through each decode site: at the cap, and one column over."""
+
+    @pytest.fixture
+    def serve(self, monkeypatch):
+        def _serve(size):
+            data = _grey_png(*size)
+            monkeypatch.setattr(media_mod, 'urlopen', lambda req, timeout=None: _FakeResp(data))
+            return data
+        return _serve
+
+    @pytest.fixture
+    def offline(self, monkeypatch):
+        def refuse(req, timeout=None):
+            raise OSError('offline')
+        monkeypatch.setattr(media_mod, 'urlopen', refuse)
+
+    @staticmethod
+    def _cache(host, name, size):
+        path = os.path.join(host._cache_dir, name)
+        with open(path, 'wb') as f:
+            f.write(_grey_png(*size))
+
+    @staticmethod
+    def _screenshot(host, idle):
+        host._fetch_screenshot_thread(_pkg(name='app'), None)
+        return idle[-1][1][1]
+
+    @pytest.mark.parametrize('size, loads', [(AT_CAP, True), (OVER_CAP, False)])
+    def test_avatar(self, host, serve, size, loads):
+        serve(size)
+        assert (host.fetch_avatar_pixbuf('owner') is not None) is loads
+
+    @pytest.mark.parametrize('size, loads', [(AT_CAP, True), (OVER_CAP, False)])
+    def test_downloaded_icon(self, host, serve, size, loads):
+        serve(size)
+        pixbuf = host._fetch_icon(_pkg(name='app', icon_url='https://example.com/a.png'))
+        assert (pixbuf is not None) is loads
+        assert os.path.exists(os.path.join(host._cache_dir, 'icon_app.png')) is loads
+
+    @pytest.mark.parametrize('size, loads', [(AT_CAP, True), (OVER_CAP, False)])
+    def test_cached_icon(self, host, offline, size, loads):
+        self._cache(host, 'icon_app.png', size)
+        assert (host._fetch_icon(_pkg(name='app')) is not None) is loads
+
+    @pytest.mark.parametrize('size, loads', [(AT_CAP, True), (OVER_CAP, False)])
+    def test_downloaded_screenshot(self, host, idle, serve, size, loads):
+        serve(size)
+        assert (self._screenshot(host, idle) is not None) is loads
+        assert os.path.exists(os.path.join(host._cache_dir, 'screenshot_app.jpg')) is loads
+
+    @pytest.mark.parametrize('size, loads', [(AT_CAP, True), (OVER_CAP, False)])
+    def test_cached_screenshot(self, host, idle, offline, size, loads):
+        self._cache(host, 'screenshot_app.jpg', size)
+        assert (self._screenshot(host, idle) is not None) is loads
+
+    def test_cached_image_keeps_its_aspect_ratio(self, host, idle, offline):
+        self._cache(host, 'icon_app.png', (200, 100))
+        self._cache(host, 'screenshot_app.jpg', (400, 600))
+        icon = host._fetch_icon(_pkg(name='app'))
+        shot = self._screenshot(host, idle)
+        assert (icon.get_width(), icon.get_height()) == (64, 32)
+        assert (shot.get_width(), shot.get_height()) == (400, 600)
+
+
+def _segment(marker, body):
+    return bytes((0xFF, marker)) + struct.pack('>H', len(body) + 2) + body
+
+
+def _jpeg(*segments):
+    return b'\xff\xd8' + b''.join(segments) + _segment(0xDA, b'\0' * 10) + b'\xff\xd9'
+
+
+def _sof(width, height, marker=0xC0):
+    return _segment(marker, struct.pack('>BHHB', 8, height, width, 1) + b'\1\x11\0')
+
+
+def _webp(kind, body):
+    chunk = kind + struct.pack('<I', len(body)) + body
+    return b'RIFF' + struct.pack('<I', len(chunk) + 4) + b'WEBP' + chunk
+
+
+def _headers(width, height):
+    """The start of an image in each format that _header_size() reads."""
+    return {
+        'png': _grey_png(width, height),
+        'gif': b'GIF89a' + struct.pack('<HH', width, height) + b'\0' * 3,
+        'jpeg': _jpeg(_segment(0xE0, b'JFIF\0'), _sof(width, height)),
+        'jpeg-progressive': _jpeg(_segment(0xC4, b'\0' * 17), _sof(width, height, 0xC2)),
+        'webp-lossy': _webp(b'VP8 ', b'\0\0\0\x9d\x01\x2a' + struct.pack('<HH', width, height)),
+        'webp-lossless': _webp(b'VP8L', b'\x2f' + struct.pack('<I', width - 1 | height - 1 << 14)),
+        'webp-extended': _webp(b'VP8X', b'\0' * 4 + (width - 1).to_bytes(3, 'little')
+                               + (height - 1).to_bytes(3, 'little')),
+    }
+
+
+UNKNOWN_SIZE = {
+    'svg': b'<svg xmlns="http://www.w3.org/2000/svg" width="40000" height="40000"/>',
+    'png-without-ihdr': _grey_png(8, 8).replace(b'IHDR', b'IDAT'),
+    'png-cut-short': _grey_png(8, 8)[:18],
+    'jpeg-without-size': _jpeg(),
+    'jpeg-size-after-stray-bytes': _jpeg(_sof(8, 8), b'\0\0', _sof(*OVER_CAP)),
+    'jpeg-size-after-bare-marker': _jpeg(_sof(8, 8), b'\xff\x01', _sof(*OVER_CAP)),
+    'webp-unknown-chunk': _webp(b'JUNK', b'\0' * 20),
+}
+
+
+class TestHeaderSize:
+    """_header_size() reads the size without a decoder."""
+
+    @pytest.mark.parametrize('kind', list(_headers(1, 1)))
+    @pytest.mark.parametrize('size', [(1, 1), (300, 200), OVER_CAP])
+    def test_reads_the_size(self, kind, size):
+        assert media_mod._header_size(_headers(*size)[kind]) == size
+
+    def test_jpeg_with_two_sizes_counts_the_larger(self):
+        assert media_mod._header_size(_jpeg(_sof(*OVER_CAP), _sof(8, 8))) == OVER_CAP
+        assert media_mod._header_size(_jpeg(_sof(8, 8), _sof(*OVER_CAP))) == OVER_CAP
+
+    @pytest.mark.parametrize('data', UNKNOWN_SIZE.values(), ids=UNKNOWN_SIZE.keys())
+    def test_unknown(self, data):
+        assert media_mod._header_size(data) is None
+
+
+class TestRefusedBeforeDecode:
+    """The refusal comes before the pixels are decoded, not after."""
+
+    @pytest.fixture
+    def no_loader(self, monkeypatch):
+        def refuse():
+            raise AssertionError('the pixbuf loader must not run')
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', refuse)
+
+    @pytest.fixture(params=['no typelib', 'glycin fails'])
+    def no_glycin_size(self, request, monkeypatch):
+        """GdkPixbuf decodes through glycin, but glycin gives no size."""
+        def fail(data):
+            raise media_mod.GLib.GError('glycin cannot run')
+
+        gly = None
+        if request.param == 'glycin fails':
+            gly = SimpleNamespace(Loader=SimpleNamespace(new_for_bytes=fail))
+        monkeypatch.setattr(media_mod, 'Gly', gly)
+        monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', True, raising=False)
+
+    def test_glycin_refuses_before_the_loader_sees_data(self, real_decoder, no_loader):
+        if media_mod.Gly is None:
+            pytest.skip('no Gly typelib on this system')
+        with pytest.raises(media_mod.ImageTooLargeError):
+            media_mod._decode_image(_grey_png(*OVER_CAP))
+
+    @pytest.mark.parametrize('kind', list(_headers(1, 1)))
+    def test_header_refuses_without_glycin(self, no_glycin_size, no_loader, kind):
+        with pytest.raises(media_mod.ImageTooLargeError):
+            media_mod._decode_image(_headers(*OVER_CAP)[kind])
+
+    @pytest.mark.parametrize('data', UNKNOWN_SIZE.values(), ids=UNKNOWN_SIZE.keys())
+    def test_unknown_size_never_reaches_a_glycin_decode(self, no_glycin_size, no_loader, data):
+        with pytest.raises(ValueError, match='size of the image is not known'):
+            media_mod._decode_image(data)
+
+    def test_size_prepared_stops_the_loader(self, monkeypatch):
+        sizes = []
+
+        class Loader:
+            def connect(self, signal, handler):
+                assert signal == 'size-prepared'
+                self.handler = handler
+
+            def set_size(self, width, height):
+                sizes.append((width, height))
+
+            def write(self, data):
+                self.handler(self, *OVER_CAP)
+                raise media_mod.GLib.GError('zero size')
+
+        monkeypatch.setattr(media_mod, 'Gly', None)
+        monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', False)
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', Loader)
+        with pytest.raises(media_mod.ImageTooLargeError):
+            media_mod._decode_image(b'data')
+        assert sizes == [(0, 0)]
+
+    def test_a_glycin_backed_gdkpixbuf_is_recognised(self):
+        """GdkPixbuf's own PNG loader reports the size during write().
+
+        A glycin-backed one does nothing until close(). The image is over 4 KiB,
+        because GdkPixbuf holds back that much to find the format.
+        """
+        row = b'\0' * 65
+        png = _grey_png(512, 64)
+        start = png.index(b'IDAT') - 4
+        body = zlib.compress(row * 64, 0)
+        idat = b'IDAT' + body
+        png = (png[:start] + struct.pack('>I', len(body)) + idat
+               + struct.pack('>I', zlib.crc32(idat)) + _grey_png(8, 8)[-12:])
+        assert len(png) > 4096
+        prepared = []
+        loader = GdkPixbuf.PixbufLoader()
+        loader.connect('size-prepared', lambda *a: prepared.append(a))
+        loader.write(png)
+        reported_in_write = bool(prepared)
+        try:
+            loader.close()
+        except media_mod.GLib.GError:
+            pass  # glycin cannot start its loader under flatpak-builder --run
+        assert media_mod._PIXBUF_USES_GLYCIN is not reported_in_write
 
 
 # ─── inflight coalescing ──────────────────────────────────────────────────────

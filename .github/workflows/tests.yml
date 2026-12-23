@@ -27,6 +27,10 @@ jobs:
       # libxml2-utils supplies the xmllint that xml-stripblanks in
       # src/tavern.gresource.xml asks for.
       #
+      # gir1.2-gly-2 lets src/media.py ask glycin for an image's stated size.
+      # Without it media.py reads the header itself, and the tests skip the
+      # glycin path.
+      #
       # Deliberately NOT actions/setup-python. tests/conftest.py imports gi at
       # collection time, and PyGObject here is the apt python3-gi built against
       # the system interpreter — a setup-python interpreter cannot see it and
@@ -36,7 +40,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             python3-gi python3-gi-cairo \
-            gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 \
+            gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-gly-2 \
             libglib2.0-dev-bin libxml2-utils blueprint-compiler xvfb dbus-x11
 
       - name: Install pytest
