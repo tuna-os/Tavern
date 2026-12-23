@@ -169,6 +169,33 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     assert page._active_result_filter_count() == 0
 
 
+def test_clearing_the_entry_hides_the_spinner_of_a_search_in_flight():
+    page = TavernSearchPage()
+    pending = []
+
+    class Backend:
+        def search_async(self, query, pkg_type, callback):
+            pending.append((query, callback))
+
+        def get_pinned(self):
+            return set()
+
+    page.set_backend(Backend())
+    page.search_entry.set_text('rip')
+    GLib.source_remove(page._search_timeout)
+    page._search_timeout_cb('rip')
+    assert page.search_spinner.get_visible()
+
+    page.search_entry.set_text('')
+    assert not page.search_spinner.get_visible()
+
+    # The late result must not bring back the spinner or the results.
+    query, deliver = pending.pop()
+    deliver(query, [])
+    assert not page.search_spinner.get_visible()
+    assert page.search_stack.get_visible_child_name() == 'empty'
+
+
 def test_search_results_keep_relevance_order(monkeypatch):
     page = TavernSearchPage()
     page.search_entry.set_text('git')

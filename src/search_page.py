@@ -100,6 +100,8 @@ class TavernSearchPage(Adw.Bin):
             self._search_timeout = None
 
         if not text:
+            # _on_search_results drops the late result, so it cannot do this.
+            self.search_spinner.set_visible(False)
             self.search_stack.set_visible_child_name('empty')
             return
 
