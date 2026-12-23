@@ -1,8 +1,9 @@
 """The Doctor page renders reports and retries without real Homebrew calls."""
+import time
 from types import SimpleNamespace
 
 import pytest
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 from tavern import doctor, doctor_page
 from tavern.doctor import (
@@ -514,3 +515,113 @@ def test_fix_requires_shared_task_manager():
     assert not page._fix_tasks
     page.set_task_manager(SimpleNamespace())
     assert button.get_sensitive()
+
+
+def _export(monkeypatch, page, target, *, save_error=None):
+    """Click Export and record the dialogs; ``target`` is the file the user picks."""
+    alerts, saves = [], []
+    monkeypatch.setattr(Adw.AlertDialog, 'present', lambda self, *_args: alerts.append(self))
+
+    def save(dialog, _parent, _cancellable, callback):
+        saves.append(dialog.get_initial_name())
+        callback(dialog, None)
+
+    def save_finish(_dialog, _result):
+        if save_error is not None:
+            raise save_error
+        return Gio.File.new_for_path(str(target))
+
+    monkeypatch.setattr(Gtk.FileDialog, 'save', save)
+    monkeypatch.setattr(Gtk.FileDialog, 'save_finish', save_finish)
+    page.export_button.emit('clicked')
+    return alerts, saves
+
+
+def _iterate_until(condition):
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        GLib.MainContext.default().iteration(False)
+    assert condition()
+
+
+def test_export_saves_the_report_after_the_user_accepts_the_notice(monkeypatch, tmp_path):
+    page = doctor_page.TavernDoctorPage(runner=lambda *_args, **_kwargs: pytest.fail('ran brew'))
+    assert not page.export_button.get_sensitive()
+    report = parse_report('Warning: Stray dylibs\n  /home/me/lib/a.dylib\n', 1)
+    page._complete(report, None)
+    assert page.export_button.get_sensitive()
+    target = tmp_path / 'report.txt'
+
+    alerts, saves = _export(monkeypatch, page, target)
+
+    assert len(alerts) == 1
+    assert 'local paths' in alerts[0].get_body()
+    assert saves == []
+    # A check that completes while the notice is open does not change the export.
+    page._complete(parse_report('Ready to brew', 0), None)
+    alerts[0].emit('response', 'save')
+    assert saves == ['tavern-doctor-report.txt']
+    expected = doctor.export_text(report).encode()
+    _iterate_until(lambda: target.exists() and target.read_bytes() == expected)
+    assert len(alerts) == 1
+
+
+def test_export_is_available_for_a_report_with_empty_raw_output(monkeypatch, tmp_path):
+    """`brew doctor` can succeed and print nothing; that is still a report."""
+    page = doctor_page.TavernDoctorPage()
+    report = parse_report('', 0)
+    page._complete(report, None)
+
+    assert page.export_button.get_sensitive()
+    assert not page.copy_button.get_sensitive()  # there is no text to copy
+
+    target = tmp_path / 'report.txt'
+    alerts, _saves = _export(monkeypatch, page, target)
+    alerts[0].emit('response', 'save')
+    expected = doctor.export_text(report).encode()
+    _iterate_until(lambda: target.exists() and target.read_bytes() == expected)
+
+
+def test_export_availability_follows_the_report_when_a_check_fails():
+    page = doctor_page.TavernDoctorPage()
+    page._complete(None, 'Timed out')
+    assert not page.export_button.get_sensitive()
+
+    page._complete(parse_report('', 0), None)
+    page._complete(None, 'Timed out')
+    assert page.export_button.get_sensitive()  # the previous report is still shown
+
+
+def test_export_cancelled_at_the_notice_opens_no_file_dialog(monkeypatch, tmp_path):
+    page = doctor_page.TavernDoctorPage()
+    page._complete(parse_report('Ready to brew', 0), None)
+    alerts, saves = _export(monkeypatch, page, tmp_path / 'report.txt')
+
+    alerts[0].emit('response', 'cancel')
+
+    assert saves == []
+
+
+def test_export_dismissed_file_dialog_is_not_an_error(monkeypatch, tmp_path):
+    page = doctor_page.TavernDoctorPage()
+    page._complete(parse_report('Ready to brew', 0), None)
+    dismissed = GLib.Error.new_literal(
+        Gtk.DialogError.quark(), 'Dismissed by user', Gtk.DialogError.DISMISSED)
+    alerts, saves = _export(monkeypatch, page, tmp_path / 'report.txt', save_error=dismissed)
+
+    alerts[0].emit('response', 'save')
+
+    assert len(saves) == 1
+    assert len(alerts) == 1
+
+
+def test_export_shows_a_failed_write(monkeypatch, tmp_path):
+    page = doctor_page.TavernDoctorPage()
+    page._complete(parse_report('Ready to brew', 0), None)
+    alerts, _saves = _export(monkeypatch, page, tmp_path / 'missing' / 'report.txt')
+
+    alerts[0].emit('response', 'save')
+
+    _iterate_until(lambda: len(alerts) == 2)
+    assert alerts[1].get_heading() == 'Could Not Save Report'
+    assert alerts[1].get_body()

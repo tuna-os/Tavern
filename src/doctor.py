@@ -6,6 +6,7 @@ import gettext
 import hashlib
 import json
 import re
+import textwrap
 import threading
 import time
 
@@ -75,6 +76,25 @@ def without_progress(text):
 def reported_errors(stderr):
     """The ``Error:`` lines that brew wrote to stderr of a check that completed."""
     return '\n'.join(_REPORTED_ERROR.findall(_ANSI.sub('', stderr)))
+
+
+def export_text(report):
+    """The text of an exported report: tier and findings, then the raw output.
+
+    Nothing is redacted. ``report.raw_output`` is the last section, unchanged to
+    the last character, so that it matches the raw view. Finding bodies are
+    indented, so none of their lines can look like a section heading. The text
+    is for a Homebrew bug report and stays in English, like the brew output.
+    """
+    header = 'Tavern Brew Doctor report'
+    if report.tier is not None:
+        header += f'\nSupport tier: {report.tier}'
+    sections = [header, f'Findings: {len(report.issues)}']
+    for issue in report.issues:
+        body = textwrap.indent(issue.body, '  ')
+        sections.append(f'[{issue.severity}] {issue.title}' + (f'\n{body}' if body else ''))
+    sections.append(f'Raw output:\n{report.raw_output}')
+    return '\n\n'.join(sections)
 
 
 def severity_groups(issues):

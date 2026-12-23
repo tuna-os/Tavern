@@ -4,14 +4,17 @@
 import gettext
 import threading
 
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 from .doctor import (
-    DoctorService, reported_errors, run_doctor, select_after_reload, severity_groups, without_progress,
+    DoctorService, export_text, reported_errors, run_doctor, select_after_reload, severity_groups,
+    without_progress,
 )
 from .external_links import web_link_button
 
 _ = gettext.gettext
+
+EXPORT_FILE_NAME = 'tavern-doctor-report.txt'
 
 
 @Gtk.Template(resource_path='/org.tunaos.tavern/doctor-page.ui')
@@ -20,6 +23,7 @@ class TavernDoctorPage(Adw.Bin):
 
     run_button = Gtk.Template.Child()
     copy_button = Gtk.Template.Child()
+    export_button = Gtk.Template.Child()
     spinner = Gtk.Template.Child()
     status_label = Gtk.Template.Child()
     error_label = Gtk.Template.Child()
@@ -53,6 +57,7 @@ class TavernDoctorPage(Adw.Bin):
         self._refresh_pending = False
         self.run_button.connect('clicked', lambda _button: self.refresh(force=True))
         self.copy_button.connect('clicked', self._copy_output)
+        self.export_button.connect('clicked', self._export_report)
         self.config_button.connect('clicked', self._show_config)
         self.connect('map', lambda _page: self.refresh())
         self.findings_list.connect('row-selected', self._on_row_selected)
@@ -132,6 +137,7 @@ class TavernDoctorPage(Adw.Bin):
         self.raw_view.get_buffer().set_text(report.raw_output)
         self.raw_expander.set_visible(True)
         self.copy_button.set_sensitive(bool(report.raw_output))
+        self.export_button.set_sensitive(True)
         self._update_fix_all_banner(report)
         self._build_list(report)
         return False
@@ -448,6 +454,56 @@ class TavernDoctorPage(Adw.Bin):
     def _copy_output(self, _button):
         if self._report is not None:
             self._copy_text(self._report.raw_output)
+
+    def _export_report(self, _button):
+        """Tell the user what the file will contain, then ask where to save it."""
+        if self._report is None:
+            return
+        # Taken now, so a check that completes meanwhile does not change the file.
+        text = export_text(self._report)
+        dialog = Adw.AlertDialog(
+            heading=_('Export Doctor Report?'),
+            body=_('The file contains the findings and the complete raw output. Nothing is removed, '
+                   'so it can include local paths, your user name and private tap names. '
+                   'Review the file before sharing.'))
+        dialog.add_response('cancel', _('Cancel'))
+        dialog.add_response('save', _('Save…'))
+        dialog.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response('save')
+        dialog.set_close_response('cancel')
+
+        def on_response(_dialog, response):
+            if response == 'save':
+                self._choose_export_file(text)
+
+        dialog.connect('response', on_response)
+        dialog.present(self.get_root())
+
+    def _choose_export_file(self, text):
+        def written(file, result):
+            try:
+                file.replace_contents_finish(result)
+            except GLib.Error as error:
+                self._show_export_error(error)
+
+        def chosen(dialog, result):
+            try:
+                file = dialog.save_finish(result)
+            except GLib.Error as error:
+                if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                    self._show_export_error(error)
+                return
+            file.replace_contents_bytes_async(
+                GLib.Bytes.new(text.encode('utf-8', 'replace')), None, False,
+                Gio.FileCreateFlags.NONE, None, written)
+
+        dialog = Gtk.FileDialog(title=_('Export Doctor Report'), initial_name=EXPORT_FILE_NAME)
+        dialog.save(self.get_root(), None, chosen)
+
+    def _show_export_error(self, error):
+        dialog = Adw.AlertDialog(heading=_('Could Not Save Report'), body=error.message)
+        dialog.add_response('close', _('Close'))
+        dialog.present(self.get_root())
 
     def _show_config(self, _button):
         from .command_dialog import show_command
