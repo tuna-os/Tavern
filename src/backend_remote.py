@@ -166,10 +166,11 @@ class RemoteMixin:
                     is_formula = url == FORMULA_API
                     is_cask = url == CASK_API
                     is_catalog = is_formula or is_cask
-                    display_name = "formulae" if is_formula else "casks"
+                    display_name = _("formulae") if is_formula else _("casks")
 
                     if is_catalog:
-                        self._update_status(_(f"Downloading Homebrew {display_name} catalog…"))
+                        self._update_status(_("Downloading Homebrew {catalog} catalog…").format(
+                            catalog=display_name))
                     
                     read_all = False
                     while True:
@@ -194,7 +195,8 @@ class RemoteMixin:
                             percent = int((downloaded / content_length) * 100)
                             downloaded_mb = downloaded / (1024 * 1024)
                             total_mb = content_length / (1024 * 1024)
-                            self._update_status(_(f"Downloading Homebrew {display_name} catalog ({percent}%: {downloaded_mb:.1f} MB / {total_mb:.1f} MB)…"))
+                            self._update_status(_("Downloading Homebrew {catalog} catalog ({percent}%: {done} MB / {total} MB)…").format(
+                                catalog=display_name, percent=percent, done=f'{downloaded_mb:.1f}', total=f'{total_mb:.1f}'))
 
                             # Scale the progress bar fraction
                             fraction = downloaded / content_length
@@ -204,7 +206,8 @@ class RemoteMixin:
                                 self._update_progress(0.6 + fraction * 0.3)
                         else:
                             downloaded_mb = downloaded / (1024 * 1024)
-                            self._update_status(_(f"Downloading Homebrew {display_name} catalog ({downloaded_mb:.1f} MB)…"))
+                            self._update_status(_("Downloading Homebrew {catalog} catalog ({done} MB)…").format(
+                                catalog=display_name, done=f'{downloaded_mb:.1f}'))
                             
                     content = buffer.getvalue()
                     
@@ -215,14 +218,16 @@ class RemoteMixin:
                             is_gzip = True
                     if is_gzip:
                         if is_catalog:
-                            self._update_status(_(f"Decompressing Homebrew {display_name} catalog…"))
+                            self._update_status(_("Decompressing Homebrew {catalog} catalog…").format(
+                                catalog=display_name))
                         _log.debug('Decompressing gzip response for %s', url)
                         content = gzip.decompress(content)
                         if max_bytes is not None and len(content) > max_bytes:
                             raise ValueError('Decompressed JSON exceeds size limit')
                     
                     if is_catalog:
-                        self._update_status(_(f"Parsing Homebrew {display_name} catalog…"))
+                        self._update_status(_("Parsing Homebrew {catalog} catalog…").format(
+                            catalog=display_name))
                     data = json.loads(content.decode('utf-8'))
             _log.debug('Fetched JSON OK: %s  (items=%s)',
                        url, len(data) if isinstance(data, list) else '?')

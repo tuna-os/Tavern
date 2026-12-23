@@ -13,6 +13,8 @@ _ = gettext.gettext
 
 REPORT_TTL = 3600
 _ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)')
+# Download noise that brew and curl write to stderr: "==> Downloading…", "✔︎ JSON API…", "### 15.3%".
+_PROGRESS = re.compile(r'\s*(?:==>|✔|[#=O\- ]+(?:\d+(?:\.\d+)?%)?\s*$)')
 _FINDING = re.compile(r'^(Warning|Error):\s*(.*)$', re.MULTILINE)
 
 
@@ -48,6 +50,18 @@ class DoctorReport:
 
 # Display order for the Doctor list; unsupported is the least supported state.
 SEVERITY_ORDER = ('unsupported', 'error', 'warning')
+
+
+def without_progress(text):
+    """Failure text without blank lines and the progress lines of brew and curl."""
+    lines = _ANSI.sub('', text).splitlines()
+    return '\n'.join(line for line in lines if line.strip() and not _PROGRESS.match(line))
+
+
+def reported_errors(stderr):
+    """The ``Error:`` lines that brew wrote to stderr of a check that completed."""
+    return '\n'.join(match[0] for match in _FINDING.finditer(_ANSI.sub('', stderr))
+                     if match[1] == 'Error')
 
 
 def severity_groups(issues):
@@ -406,7 +420,7 @@ def parse_report(output, returncode):
     # brew doctor exits 1 when it has warnings. Other command failures must
     # not become a healthy report or hide behind a partial warning transcript.
     if returncode not in (0, 1) or (returncode == 1 and not issues):
-        raise DoctorError(text.strip() or f'brew doctor exited with status {returncode}')
+        raise DoctorError(text.strip() or _('brew doctor exited with status {status}').format(status=returncode))
     order = {'unsupported': 0, 'error': 1, 'warning': 2}
     issues.sort(key=lambda issue: order[issue.severity])
     return DoctorReport(tuple(issues), text)
@@ -436,7 +450,7 @@ def parse_json_report(text, returncode):
         issues.sort(key=lambda issue: issue.severity != 'unsupported')
         return DoctorReport(tuple(issues), text, tier)
     except (KeyError, TypeError, ValueError) as error:
-        raise DoctorError(f'Invalid Homebrew diagnostic JSON: {error}') from error
+        raise DoctorError(_('Invalid Homebrew diagnostic JSON: {error}').format(error=error)) from error
 
 def _json_issue(title, finding, severity):
     """Build one issue from a Homebrew 7 finding, parsing its body into blocks.

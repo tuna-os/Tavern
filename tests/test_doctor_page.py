@@ -42,6 +42,35 @@ def test_report_error_and_recovery(monkeypatch):
     assert not page.findings_list.get_visible()
 
 
+def test_progress_text_of_a_good_check_is_not_an_error():
+    """brew writes download progress to stderr even when the check works (#441, D3)."""
+    progress = '==> Downloading https://formulae.brew.sh/api/cask.jws.json\n######## 100.0%\n'
+    page = doctor_page.TavernDoctorPage()
+
+    page._complete(DoctorReport((), '{}\n\n' + progress, 1, progress), None)
+
+    assert not page.error_label.get_visible()
+    buffer = page.raw_view.get_buffer()
+    assert progress in buffer.get_text(*buffer.get_bounds(), False)
+
+    stderr = progress + '\x1b[31mError:\x1b[0m Failed to read the tap\n'
+    page._complete(DoctorReport((), stderr, 1, stderr), None)
+
+    assert page.error_label.get_visible()
+    assert page.error_label.get_label() == 'Error: Failed to read the tap'
+
+
+def test_failed_check_shows_the_failure_without_progress_text():
+    page = doctor_page.TavernDoctorPage()
+
+    page._complete(None, 'Invalid Homebrew diagnostic JSON\n==> Downloading https://example.org\n'
+                         '#=#=#\n######## 100.0%\ncurl: (6) Could not resolve host')
+
+    assert page.error_label.get_visible()
+    assert page.error_label.get_label() == (
+        'Invalid Homebrew diagnostic JSON\ncurl: (6) Could not resolve host')
+
+
 def test_refresh_suppresses_duplicate_runs_and_delivers_on_main_loop(monkeypatch):
     callbacks = []
     workers = []

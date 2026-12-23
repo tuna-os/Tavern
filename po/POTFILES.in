@@ -30,3 +30,10 @@ src/task-panel.blp
 src/task_manager.py
 src/task_panel.py
 src/window.blp
+src/backend_cache.py
+src/backend_remote.py
+src/backend_ui.py
+src/package.py
+src/screenshot_lightbox.py
+src/stats_dialog.py
+src/taps.py

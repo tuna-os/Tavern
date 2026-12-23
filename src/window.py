@@ -566,7 +566,8 @@ class TavernWindow(Adw.ApplicationWindow):
             if os.path.abspath(brewfile_path) == abs_path:
                 _log.info('Brewfile already open: %s', abs_path)
                 self.main_stack.set_visible_child_name(page_name)
-                self.toast_overlay.add_toast(_plain_toast(_(f'Already viewing {os.path.basename(path)}')))
+                self.toast_overlay.add_toast(_plain_toast(
+                    _('Already viewing {name}').format(name=os.path.basename(path))))
                 return
         
         # Extract filename for tab title

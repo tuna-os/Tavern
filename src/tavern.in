@@ -26,6 +26,9 @@ try:
     locale.textdomain('tavern')
 except AttributeError:
     pass
+# The modules call gettext.gettext, which has its own domain, not that of locale.
+gettext.bindtextdomain('tavern', localedir)
+gettext.textdomain('tavern')
 gettext.install('tavern', localedir)
 
 if __name__ == '__main__':

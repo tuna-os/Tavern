@@ -1,6 +1,7 @@
 # task_manager.py - Centralized installation/removal task manager
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import gettext
 import os
 import re
 import signal
@@ -16,6 +17,7 @@ from .logging_util import get_logger
 from .backend_contracts import PackageStateBackend
 
 _log = get_logger('task_manager')
+_ = gettext.gettext
 
 CANCEL_GRACE_SECONDS = 5
 
@@ -25,19 +27,19 @@ _PHASE_PATTERNS = [
     # (substring in brew output, user-visible label, progress fraction hint)
     # N.B. Order matters — "Uninstalling" contains "Installing" as a substring,
     # so more-specific patterns must come before less-specific ones.
-    ('Downloading',           'Downloading…',       0.10),
-    ('Already downloaded',    'Downloading…',       0.20),
-    ('Fetching',              'Fetching…',          0.15),
-    ('Uninstalling',          'Removing…',          0.50),
-    ('Installing',            'Installing…',        0.40),
-    ('Pouring',               'Installing…',        0.55),
-    ('Unlinking',             'Removing links…',    0.60),
-    ('Linking',               'Finishing up…',      0.75),
-    ('Removing',              'Removing…',          0.55),
-    ('Purging',               'Removing…',          0.65),
-    ('Moving',                'Finishing up…',      0.70),
-    ('Caveats',               'Almost done…',       0.85),
-    ('Summary',               'Finishing up…',      0.90),
+    ('Downloading',           _('Downloading…'),       0.10),
+    ('Already downloaded',    _('Downloading…'),       0.20),
+    ('Fetching',              _('Fetching…'),          0.15),
+    ('Uninstalling',          _('Removing…'),          0.50),
+    ('Installing',            _('Installing…'),        0.40),
+    ('Pouring',               _('Installing…'),        0.55),
+    ('Unlinking',             _('Removing links…'),    0.60),
+    ('Linking',               _('Finishing up…'),      0.75),
+    ('Removing',              _('Removing…'),          0.55),
+    ('Purging',               _('Removing…'),          0.65),
+    ('Moving',                _('Finishing up…'),      0.70),
+    ('Caveats',               _('Almost done…'),       0.85),
+    ('Summary',               _('Finishing up…'),      0.90),
 ]
 
 
@@ -51,7 +53,7 @@ def _parse_phase(line):
     m = _DOWNLOAD_BAR_RE.match(line.strip())
     if m:
         pct = float(m.group(1))
-        return 'Downloading…', 0.05 + (pct / 100.0) * 0.30
+        return _('Downloading…'), 0.05 + (pct / 100.0) * 0.30
 
     for pattern, label, frac in _PHASE_PATTERNS:
         if pattern.lower() in line.lower():
@@ -75,9 +77,9 @@ class TaskOperation:
     @staticmethod
     def label(op):
         return {
-            TaskOperation.INSTALL: 'Installing',
-            TaskOperation.REMOVE: 'Removing',
-            TaskOperation.UPGRADE: 'Upgrading',
+            TaskOperation.INSTALL: _('Installing'),
+            TaskOperation.REMOVE: _('Removing'),
+            TaskOperation.UPGRADE: _('Upgrading'),
         }.get(op, op.title())
 
 
@@ -100,7 +102,7 @@ class Task(GObject.Object):
     # Properties observable from UI
     status       = GObject.Property(type=str, default=TaskStatus.PENDING)
     progress     = GObject.Property(type=float, default=0.0)   # 0.0 – 1.0
-    status_text  = GObject.Property(type=str, default='Waiting…')
+    status_text  = GObject.Property(type=str, default=_('Waiting…'))
     error_detail = GObject.Property(type=str, default='')
 
     # Set when a multi-tap conflict is detected: {'installed_tap': str, 'target_tap': str}
@@ -132,7 +134,8 @@ class Task(GObject.Object):
         if self._title is not None:
             return self._title
         if len(self.packages) > 1:
-            return f'{TaskOperation.label(self.operation)} {len(self.packages)} packages'
+            return _('{operation} {count} packages').format(
+                operation=TaskOperation.label(self.operation), count=len(self.packages))
         return f'{TaskOperation.label(self.operation)} {self.package.display_name or self.package.name}'
 
     @property
@@ -142,12 +145,12 @@ class Task(GObject.Object):
     # ── Internal API (called from worker thread via GLib.idle_add) ──
     def _set_running(self):
         self.status = TaskStatus.RUNNING
-        self.status_text = 'Starting…'
+        self.status_text = _('Starting…')
         self.progress = 0.05
         for package in self.packages:
             package.task_active   = True
             package.task_progress = 0.05
-            package.task_label    = 'Starting…'
+            package.task_label    = _('Starting…')
 
     def _update_phase(self, label, fraction):
         self.status_text = label
@@ -167,20 +170,20 @@ class Task(GObject.Object):
     def _set_completed(self):
         self.status = TaskStatus.COMPLETED
         self.progress = 1.0
-        self.status_text = 'Done'
+        self.status_text = _('Done')
         self._reset_packages()
         self.emit('finished', True)
 
     def _set_failed(self, detail=''):
         self.status = TaskStatus.FAILED
         self.error_detail = detail
-        self.status_text = 'Failed'
+        self.status_text = _('Failed')
         self._reset_packages()
         self.emit('finished', False)
 
     def _set_cancelled(self):
         self.status = TaskStatus.CANCELLED
-        self.status_text = 'Cancelled'
+        self.status_text = _('Cancelled')
         self.error_detail = ''
         self._reset_packages()
         self.emit('finished', False)
@@ -465,7 +468,7 @@ class TaskManager(GObject.Object):
                 break
         if error_lines:
             return '\n'.join(error_lines)
-        return '\n'.join(lines[-4:]) if lines else 'Unknown error'
+        return '\n'.join(lines[-4:]) if lines else _('Unknown error')
 
     @staticmethod
     def _detect_multi_tap_conflict(lines):
