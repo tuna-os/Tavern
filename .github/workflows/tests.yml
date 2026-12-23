@@ -27,8 +27,9 @@ jobs:
       # libxml2-utils supplies the xmllint that xml-stripblanks in
       # src/tavern.gresource.xml asks for.
       #
-      # gir1.2-gly-2 lets src/media.py read an image's stated size: GdkPixbuf
-      # on Ubuntu 26.04 decodes through glycin, but does not pull in the typelib.
+      # gir1.2-gly-2 lets src/media.py ask glycin for an image's stated size.
+      # Without it media.py reads the header itself, and the tests skip the
+      # glycin path.
       #
       # Deliberately NOT actions/setup-python. tests/conftest.py imports gi at
       # collection time, and PyGObject here is the apt python3-gi built against

@@ -155,6 +155,9 @@ def stub_pixbuf_loader(monkeypatch):
             return real
 
     monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', _FakeLoader)
+    # The size of a stand-in payload cannot be read, and media.py then refuses
+    # it where GdkPixbuf decodes through glycin.
+    monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', False)
     return real
 
 
@@ -503,14 +506,18 @@ AT_CAP = (4096, 4096)
 OVER_CAP = (4097, 4096)
 
 
-@pytest.fixture(params=['glycin', 'size-prepared'])
+@pytest.fixture(params=['glycin', 'header', 'size-prepared'])
 def size_source(request, monkeypatch):
-    """Run a test with each of the two ways to learn the stated size."""
+    """Run a test with each of the three ways to learn the stated size."""
+    if request.param == 'glycin':
+        if media_mod.Gly is None:
+            pytest.skip('no Gly typelib on this system')
+        return
+    monkeypatch.setattr(media_mod, 'Gly', None)
     if request.param == 'size-prepared':
-        monkeypatch.setattr(media_mod, 'Gly', None)
-    elif media_mod.Gly is None:
-        pytest.skip('no Gly typelib on this system')
-    return request.param
+        if media_mod._PIXBUF_USES_GLYCIN:
+            pytest.skip('GdkPixbuf decodes through glycin, which ignores set_size(0, 0)')
+        monkeypatch.setattr(media_mod, '_header_size', lambda data: None)
 
 
 @pytest.fixture
@@ -596,19 +603,101 @@ class TestStatedSizeCap:
         assert (shot.get_width(), shot.get_height()) == (400, 600)
 
 
+def _segment(marker, body):
+    return bytes((0xFF, marker)) + struct.pack('>H', len(body) + 2) + body
+
+
+def _jpeg(*segments):
+    return b'\xff\xd8' + b''.join(segments) + _segment(0xDA, b'\0' * 10) + b'\xff\xd9'
+
+
+def _sof(width, height, marker=0xC0):
+    return _segment(marker, struct.pack('>BHHB', 8, height, width, 1) + b'\1\x11\0')
+
+
+def _webp(kind, body):
+    chunk = kind + struct.pack('<I', len(body)) + body
+    return b'RIFF' + struct.pack('<I', len(chunk) + 4) + b'WEBP' + chunk
+
+
+def _headers(width, height):
+    """The start of an image in each format that _header_size() reads."""
+    return {
+        'png': _grey_png(width, height),
+        'gif': b'GIF89a' + struct.pack('<HH', width, height) + b'\0' * 3,
+        'jpeg': _jpeg(_segment(0xE0, b'JFIF\0'), _sof(width, height)),
+        'jpeg-progressive': _jpeg(_segment(0xC4, b'\0' * 17), _sof(width, height, 0xC2)),
+        'webp-lossy': _webp(b'VP8 ', b'\0\0\0\x9d\x01\x2a' + struct.pack('<HH', width, height)),
+        'webp-lossless': _webp(b'VP8L', b'\x2f' + struct.pack('<I', width - 1 | height - 1 << 14)),
+        'webp-extended': _webp(b'VP8X', b'\0' * 4 + (width - 1).to_bytes(3, 'little')
+                               + (height - 1).to_bytes(3, 'little')),
+    }
+
+
+UNKNOWN_SIZE = {
+    'svg': b'<svg xmlns="http://www.w3.org/2000/svg" width="40000" height="40000"/>',
+    'png-without-ihdr': _grey_png(8, 8).replace(b'IHDR', b'IDAT'),
+    'png-cut-short': _grey_png(8, 8)[:18],
+    'jpeg-without-size': _jpeg(),
+    'jpeg-size-after-stray-bytes': _jpeg(_sof(8, 8), b'\0\0', _sof(*OVER_CAP)),
+    'jpeg-size-after-bare-marker': _jpeg(_sof(8, 8), b'\xff\x01', _sof(*OVER_CAP)),
+    'webp-unknown-chunk': _webp(b'JUNK', b'\0' * 20),
+}
+
+
+class TestHeaderSize:
+    """_header_size() reads the size without a decoder."""
+
+    @pytest.mark.parametrize('kind', list(_headers(1, 1)))
+    @pytest.mark.parametrize('size', [(1, 1), (300, 200), OVER_CAP])
+    def test_reads_the_size(self, kind, size):
+        assert media_mod._header_size(_headers(*size)[kind]) == size
+
+    def test_jpeg_with_two_sizes_counts_the_larger(self):
+        assert media_mod._header_size(_jpeg(_sof(*OVER_CAP), _sof(8, 8))) == OVER_CAP
+        assert media_mod._header_size(_jpeg(_sof(8, 8), _sof(*OVER_CAP))) == OVER_CAP
+
+    @pytest.mark.parametrize('data', UNKNOWN_SIZE.values(), ids=UNKNOWN_SIZE.keys())
+    def test_unknown(self, data):
+        assert media_mod._header_size(data) is None
+
+
 class TestRefusedBeforeDecode:
     """The refusal comes before the pixels are decoded, not after."""
 
-    def test_glycin_refuses_before_the_loader_sees_data(self, real_decoder, monkeypatch):
+    @pytest.fixture
+    def no_loader(self, monkeypatch):
+        def refuse():
+            raise AssertionError('the pixbuf loader must not run')
+        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', refuse)
+
+    @pytest.fixture(params=['no typelib', 'glycin fails'])
+    def no_glycin_size(self, request, monkeypatch):
+        """GdkPixbuf decodes through glycin, but glycin gives no size."""
+        def fail(data):
+            raise media_mod.GLib.GError('glycin cannot run')
+
+        gly = None
+        if request.param == 'glycin fails':
+            gly = SimpleNamespace(Loader=SimpleNamespace(new_for_bytes=fail))
+        monkeypatch.setattr(media_mod, 'Gly', gly)
+        monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', True, raising=False)
+
+    def test_glycin_refuses_before_the_loader_sees_data(self, real_decoder, no_loader):
         if media_mod.Gly is None:
             pytest.skip('no Gly typelib on this system')
-
-        def no_loader():
-            raise AssertionError('the pixbuf loader must not run')
-
-        monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', no_loader)
         with pytest.raises(media_mod.ImageTooLargeError):
             media_mod._decode_image(_grey_png(*OVER_CAP))
+
+    @pytest.mark.parametrize('kind', list(_headers(1, 1)))
+    def test_header_refuses_without_glycin(self, no_glycin_size, no_loader, kind):
+        with pytest.raises(media_mod.ImageTooLargeError):
+            media_mod._decode_image(_headers(*OVER_CAP)[kind])
+
+    @pytest.mark.parametrize('data', UNKNOWN_SIZE.values(), ids=UNKNOWN_SIZE.keys())
+    def test_unknown_size_never_reaches_a_glycin_decode(self, no_glycin_size, no_loader, data):
+        with pytest.raises(ValueError, match='size of the image is not known'):
+            media_mod._decode_image(data)
 
     def test_size_prepared_stops_the_loader(self, monkeypatch):
         sizes = []
@@ -626,27 +715,36 @@ class TestRefusedBeforeDecode:
                 raise media_mod.GLib.GError('zero size')
 
         monkeypatch.setattr(media_mod, 'Gly', None)
+        monkeypatch.setattr(media_mod, '_PIXBUF_USES_GLYCIN', False)
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', Loader)
         with pytest.raises(media_mod.ImageTooLargeError):
             media_mod._decode_image(b'data')
         assert sizes == [(0, 0)]
 
-    def test_gly_is_available_where_gdkpixbuf_uses_glycin(self):
-        """A glycin-backed GdkPixbuf ignores set_size(0, 0), so it needs Gly.
+    def test_a_glycin_backed_gdkpixbuf_is_recognised(self):
+        """GdkPixbuf's own PNG loader reports the size during write().
 
-        The built-in PNG loader reports the size during write(). A
-        glycin-backed one does nothing until close().
+        A glycin-backed one does nothing until close(). The image is over 4 KiB,
+        because GdkPixbuf holds back that much to find the format.
         """
+        row = b'\0' * 65
+        png = _grey_png(512, 64)
+        start = png.index(b'IDAT') - 4
+        body = zlib.compress(row * 64, 0)
+        idat = b'IDAT' + body
+        png = (png[:start] + struct.pack('>I', len(body)) + idat
+               + struct.pack('>I', zlib.crc32(idat)) + _grey_png(8, 8)[-12:])
+        assert len(png) > 4096
         prepared = []
         loader = GdkPixbuf.PixbufLoader()
         loader.connect('size-prepared', lambda *a: prepared.append(a))
-        loader.write(_grey_png(8, 8))
+        loader.write(png)
         reported_in_write = bool(prepared)
         try:
             loader.close()
         except media_mod.GLib.GError:
             pass  # glycin cannot start its loader under flatpak-builder --run
-        assert reported_in_write or media_mod.Gly is not None
+        assert media_mod._PIXBUF_USES_GLYCIN is not reported_in_write
 
 
 # ─── inflight coalescing ──────────────────────────────────────────────────────

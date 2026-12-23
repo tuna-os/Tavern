@@ -1039,6 +1039,8 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
+        # The payload is not a real image, so its size cannot be read.
+        monkeypatch.setattr('tavern.media._PIXBUF_USES_GLYCIN', False)
 
         # Mock urllib.request.urlopen to return dummy image data
         class MockResponse:
@@ -1146,6 +1148,8 @@ class TestBrewBackendExtensions:
                 return MockPixbuf()
 
         monkeypatch.setattr(GdkPixbuf, 'PixbufLoader', MockLoader)
+        # The payload is not a real image, so its size cannot be read.
+        monkeypatch.setattr('tavern.media._PIXBUF_USES_GLYCIN', False)
 
         # Mock urlopen
         class MockResponse:

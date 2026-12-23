@@ -3,6 +3,7 @@
 
 import os
 import re
+import struct
 import threading
 from urllib.request import Request
 
@@ -14,7 +15,7 @@ try:
     gi.require_version('Gly', '2')
     from gi.repository import Gly
 except (ImportError, ValueError):
-    Gly = None  # GdkPixbuf here decodes with its own loaders
+    Gly = None  # the typelib is a separate package; see _decode_image
 
 from .backend_icons import ico_to_png as _ico_to_png
 from .cache_policy import cache_manager_for
@@ -175,27 +176,107 @@ def _check_stated_size(width, height):
         raise ImageTooLargeError(f'image states {width}x{height} pixels')
 
 
+# A GdkPixbuf that decodes through glycin registers all of glycin's formats. No
+# loader of GdkPixbuf's own has one of these names.
+_PIXBUF_USES_GLYCIN = any(
+    f.get_name() in ('dds', 'openexr', 'qoi') for f in GdkPixbuf.Pixbuf.get_formats())
+
+
+def _jpeg_size(data):
+    """Return the largest size that a JPEG states before its first scan.
+
+    A decoder can skip bytes that do not belong there and find another size
+    after them. So the size counts only when each segment follows the last one.
+    """
+    size = (0, 0)
+    pos = 2
+    while pos + 4 <= len(data) and data[pos] == 0xFF:
+        marker = data[pos + 1]
+        if marker == 0xFF:  # a fill byte
+            pos += 1
+            continue
+        if marker == 0xDA:  # start of scan
+            return size
+        if marker < 0xC0 or 0xD0 <= marker <= 0xD9:  # no length, or reserved
+            break
+        # SOF0 to SOF15. DHT, JPG and DAC share the range.
+        if marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack_from('>HH', data, pos + 5)
+            size = max(size, (width, height), key=lambda s: s[0] * s[1])
+        length = struct.unpack_from('>H', data, pos + 2)[0]
+        if length < 2:
+            break
+        pos += 2 + length
+    return 0, 0
+
+
+def _webp_size(data):
+    """Return the size that the first chunk of a WebP states."""
+    kind = data[12:16]
+    if kind == b'VP8X':
+        return (int.from_bytes(data[24:27], 'little') + 1,
+                int.from_bytes(data[27:30], 'little') + 1)
+    if kind == b'VP8L':
+        bits = struct.unpack_from('<I', data, 21)[0]
+        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+    if kind == b'VP8 ':
+        width, height = struct.unpack_from('<HH', data, 26)
+        return width & 0x3FFF, height & 0x3FFF
+    return 0, 0
+
+
+def _header_size(data):
+    """Read the size from a PNG, JPEG, GIF or WebP header without a decoder.
+
+    Return ``(width, height)``, or None for another format or a broken header.
+    """
+    try:
+        if data[:8] == b'\x89PNG\r\n\x1a\n' and data[12:16] == b'IHDR':
+            size = struct.unpack_from('>II', data, 16)
+        elif data[:3] == b'\xff\xd8\xff':
+            size = _jpeg_size(data)
+        elif data[:6] in (b'GIF87a', b'GIF89a'):
+            size = struct.unpack_from('<HH', data, 6)
+        elif data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+            size = _webp_size(data)
+        else:
+            return None
+    except struct.error:  # the data ends inside the header
+        return None
+    return size if all(size) else None
+
+
+def _stated_size(data):
+    """Return the size that the image states, or None. No pixels are decoded."""
+    if Gly is not None:
+        try:
+            image = Gly.Loader.new_for_bytes(GLib.Bytes.new(data)).load()
+            return image.get_width(), image.get_height()
+        except GLib.GError as e:
+            # Not a format glycin knows, or glycin cannot run here.
+            _log.debug('glycin could not read the image size: %s', e)
+    return _header_size(data)
+
+
 def _decode_image(data, fit=None):
     """Decode image bytes to a pixbuf; refuse an image over the pixel cap.
 
     ``fit`` is an optional ``(width, height)`` box. The image is scaled to it
     and keeps its aspect ratio.
 
-    Two checks, because GdkPixbuf has two kinds of decoder. Its own loaders
-    emit ``size-prepared`` before they allocate the pixels, and a size of zero
-    stops them. A GdkPixbuf that decodes through glycin (2.44 and later, as in
-    the GNOME runtime) ignores the zero size, and its ``get_file_info()``
-    decodes the full image. There, glycin itself reads the size from the header.
+    The size is checked before the data reaches GdkPixbuf. When the size is not
+    known, the kind of decoder decides. GdkPixbuf's own loaders emit
+    ``size-prepared`` before they allocate the pixels, and a size of zero stops
+    them. A GdkPixbuf that decodes through glycin (possible from 2.44, as in the
+    GNOME runtime) emits it after the decode, and its ``get_file_info()``
+    decodes the full image too. Such a GdkPixbuf never gets an image whose size
+    is not known.
     """
-    if Gly is not None:
-        try:
-            image = Gly.Loader.new_for_bytes(GLib.Bytes.new(data)).load()
-        except GLib.GError as e:
-            # Not a format glycin knows, or glycin cannot run here. GdkPixbuf
-            # then fails in the same way, or uses its own loaders.
-            _log.debug('glycin could not read the image size: %s', e)
-        else:
-            _check_stated_size(image.get_width(), image.get_height())
+    size = _stated_size(data)
+    if size is not None:
+        _check_stated_size(*size)
+    elif _PIXBUF_USES_GLYCIN:
+        raise ValueError('the size of the image is not known before the decode')
 
     refused = []
 
