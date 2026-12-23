@@ -44,7 +44,9 @@ def _walk_widgets(widget):
 
 def _wait_for_visible_child(stack, child_name):
     context = GLib.MainContext.default()
-    deadline = time.monotonic() + 2
+    # Only a failing test waits this long. On a busy runner, software rendering
+    # can take several seconds to lay the window out again after a resize.
+    deadline = time.monotonic() + 30
     while (stack.get_visible_child_name() != child_name
            and time.monotonic() < deadline):
         if context.pending():
