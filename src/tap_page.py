@@ -59,6 +59,7 @@ class TavernTapPage(Adw.Bin):
     }
 
     tap_page_stack       = Gtk.Template.Child()
+    tap_split_view       = Gtk.Template.Child()
     tap_list             = Gtk.Template.Child()
     tap_content_stack    = Gtk.Template.Child()
     tap_name_label       = Gtk.Template.Child()
@@ -76,6 +77,7 @@ class TavernTapPage(Adw.Bin):
         self._avatar_cache  = {}  # gh_user -> Gdk.Texture | None
 
         self.tap_list.connect('row-selected', self._on_tap_row_selected)
+        self.tap_list.connect('row-activated', self._on_tap_row_activated)
         self.add_tap_button.connect('clicked', self._on_add_tap_clicked)
         self.add_tap_empty_button.connect('clicked', self._on_add_tap_clicked)
         self.remove_tap_button.connect('clicked', self._on_remove_tap_clicked)
@@ -148,7 +150,7 @@ class TavernTapPage(Adw.Bin):
         row = Adw.ActionRow()
         row.set_title(tap_name)
         row.set_subtitle(subtitle)
-        row.set_activatable(False)
+        row.set_activatable(True)
         row._tap_name = tap_name
 
         avatar = Adw.Avatar(size=36, text=tap_name, show_initials=True)
@@ -229,6 +231,11 @@ class TavernTapPage(Adw.Bin):
             self._selected_tap = tap_name
             self.remove_tap_button.set_sensitive(True)
             self._show_tap_packages(tap_name)
+
+    def _on_tap_row_activated(self, listbox, row):
+        """Return to the packages when the tap list covers them."""
+        if self.tap_split_view.get_collapsed():
+            self.tap_split_view.set_show_sidebar(False)
 
     def _show_tap_packages(self, tap_name):
         packages = self._tap_data.get(tap_name, [])

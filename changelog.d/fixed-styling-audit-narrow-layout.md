@@ -1,0 +1,1 @@
+At narrow widths the Taps page now has a "Choose Tap" button that opens the tap list, package tiles fit on the details and Brewfile pages, the details header stacks, and the main window no longer cuts off its pages on the right. The Installed toolbar lines up with the list on wide windows.

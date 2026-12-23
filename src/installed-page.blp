@@ -50,22 +50,27 @@ template $TavernInstalledPage: Adw.Bin {
           orientation: vertical;
 
           /* Search bar */
-          Box installed_toolbar {
-            orientation: horizontal;
-            margin-start: 24;
-            margin-end: 24;
-            margin-top: 12;
-            margin-bottom: 6;
-            spacing: 6;
+          Adw.Clamp {
+            maximum-size: 1200;
+            tightening-threshold: 1100;
 
-            SearchEntry search_entry {
-              hexpand: true;
-              placeholder-text: _("Search installed packages…");
+            child: Box installed_toolbar {
+              orientation: horizontal;
+              margin-start: 24;
+              margin-end: 24;
+              margin-top: 12;
+              margin-bottom: 6;
+              spacing: 6;
 
-              accessibility {
-                label: _("Search installed packages");
+              SearchEntry search_entry {
+                hexpand: true;
+                placeholder-text: _("Search installed packages…");
+
+                accessibility {
+                  label: _("Search installed packages");
+                }
               }
-            }
+            };
           }
 
           ScrolledWindow {

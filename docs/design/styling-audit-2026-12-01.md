@@ -47,6 +47,8 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | `audit/after-widgets-{360,default}-{light,dark}.png` | Standard widgets for B1, W6, D2, D4, PD1, M1 and focus rings for G6 |
 | `audit/after-dialog-focus-{360,800}.png` | Keyboard focus in dialogs, light above dark: command output, Add Tap entry, task row, lightbox (G6) |
 | `audit/after-441-360.png`, `audit/after-441-default.png` | Details error, Brewfile, Doctor, Taps and Stats after #441, light and dark |
+| `audit/before-narrow-439-360-light.png` | At 360: Taps (twice), Installed, details and Brewfile before #439 |
+| `audit/after-narrow-439-{360,default}-{light,dark}.png` | Taps (list closed and, at 360, open), Installed, details and Brewfile after #439 |
 | `audit/browse-dark.png`, `audit/task-panel-empty-dark.png`, `audit/menu-dark.png` | Dark reference captures |
 
 ## Cross-cutting findings (style.css, tiles, shared)
@@ -56,7 +58,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | S1 | P1 | `src/style.css:121`, used at `search-page.blp:84,91,98`, `package-details.blp:121,133,140,418`, `tap-page.blp:36`, `maintenance_page.py:54,105` | Custom `.pill` replaces libadwaita's button `.pill`. It sets a 15% tint background with `@accent_fg_color` text, so suggested pills render white on near-white (light) or as outlines (dark). Install, Update, Add Tap, Scan and the Search filter toggles look disabled. | Rename the label variant to `.status-pill`; stop styling `.pill` | Fixed |
 | S2 | P1 | `src/style.css:10` | `.package-tile label { color: @window_fg_color }` overrides the text color of every label inside a tile, including the Install and Update button text (dark on blue), type badges and the Installed pill. | Delete the rule | Fixed |
 | S3 | P1 | `package-tile.blp:22-23,129`, `style.css:5` | Tile minimum width was 369px. The narrow pages leave 344px, so the Install button clips at 360. | Drop icon margin, shrink the icon box to 48, pill padding 12. Now 341px. | Fixed |
-| S4 | P1 | `package-details.blp:441-475` (variants and related flows, 24px page margin) | Tile minimum is 341px but only 312px are left on the details page at 360. Related and Other Versions tiles still clip. | Add a narrow margin of 8 or 12, or a compact tile layout (Install icon button) | Open |
+| S4 | P1 | `package-details.blp:441-475` (variants and related flows, 24px page margin) | Tile minimum is 341px but only 312px are left on the details page at 360. Related and Other Versions tiles still clip. | Add a narrow margin of 8 or 12, or a compact tile layout (Install icon button) | Fixed (#439: 8px narrow margin; the hidden progress bar no longer sets the tile minimum) |
 | S5 | P2 | `src/style.css:31` | `.badge` text used `@accent_fg_color` (white) on a 18% tint. Visible only because `.type-badge` overrides it; Doctor severity badge inherits it. | Use `@accent_color` | Fixed |
 | S6 | P2 | `src/style.css:90-100` | Redefines `.success`, `.error` and `.warning`. libadwaita already provides them with correct contrast. | Delete | Fixed |
 | S7 | P2 | `src/style.css:142-150` | Forces `#ffffff` text on suggested and destructive buttons. Breaks custom accent colors that need dark text. | Delete | Fixed |
@@ -94,7 +96,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| I1 | P2 | `installed-page.blp:58-70` vs `76-79` | The search toolbar is not clamped, while the list is clamped; at 1100px the search box spans the window and the tiles sit in the middle. At narrow width only the list margin changed. | Put the toolbar inside the same `AdwClamp`; narrow margin now applied | Partly fixed |
+| I1 | P2 | `installed-page.blp:58-70` vs `76-79` | The search toolbar is not clamped, while the list is clamped; at 1100px the search box spans the window and the tiles sit in the middle. At narrow width only the list margin changed. | Put the toolbar inside the same `AdwClamp`; narrow margin now applied | Fixed (#439) |
 | I2 | P3 | `installed-page.blp:63-64` | Toolbar margins 10 and 2. | 12 and 6 | Fixed |
 | I3 | P3 | `installed_page.py:49-55` | Two dropdowns and a filter button on one line at 360. Not checked at 360 because of the window minimum. | Stack the controls below search at the narrow breakpoint; dropdown labels ellipsize to fit. | Fixed |
 
@@ -102,7 +104,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| T1 | P1 | `tap-page.blp:13-14` | Under 600sp the tap sidebar is hidden with no replacement. A narrow user cannot choose a tap. | `AdwNavigationSplitView` or a dropdown at narrow width | Open |
+| T1 | P1 | `tap-page.blp:13-14` | Under 600sp the tap sidebar is hidden with no replacement. A narrow user cannot choose a tap. | `AdwNavigationSplitView` or a dropdown at narrow width | Fixed (#439: overlay sidebar opened by a Choose Tap button) |
 | T2 | P2 | `tap-page.blp:68-81` | Add and Remove buttons: tooltip only, no accessible label. | Add labels | Fixed |
 | T3 | P3 | `tap-page.blp:54-58` | Sidebar header margins 16/8/8/4. | 12/6/6/6 | Fixed |
 | T4 | P3 | `tap-page.blp:27` | Empty state uses the default 128px status icon (large at 360). | `compact` style | Fixed (#441) |
@@ -123,7 +125,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
 | PD1 | P2 | `package-details.blp:207-363` | Info rows are hand-built `ListBoxRow` + `Box`, margins 10, with the Homepage row stacked and the others in a line. Use `AdwActionRow` (title, suffix value). | Convert | Fixed |
-| PD2 | P2 | `package-details.blp:62-144` | Header keeps a 96px icon beside the title and four buttons at 360. | Stack vertically under 480sp | Open |
+| PD2 | P2 | `package-details.blp:62-144` | Header keeps a 96px icon beside the title and four buttons at 360. | Stack vertically under 480sp | Fixed (#439) |
 | PD3 | P2 | `package-details.blp:147` | Failed operations show a small red caption. | `AdwBanner` or toast | Fixed (#441) |
 | PD4 | P2 | `package-details.blp:136-141` | Pin toggle: icon-only, tooltip only. | Accessible label | Fixed |
 | PD5 | P3 | `package-details.blp` margins 16/20/40 | Off-scale spacing. | 18/18/36 | Fixed |
@@ -132,7 +134,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| F1 | P1 | `brewfile-page.blp:112,136,160` | `min-children-per-line: 2` forces two tiles side by side, about 690px minimum. | 1 | Fixed |
+| F1 | P1 | `brewfile-page.blp:112,136,160` | `min-children-per-line: 2` forces two tiles side by side, about 690px minimum. | 1 | Fixed (#439 adds the 8px narrow margin) |
 | F2 | P2 | `brewfile-page.blp:54-71` | The notice is a long body paragraph; the two buttons are unstyled and left-aligned. | `AdwBanner` or a boxed group with `AdwActionRow`s | Fixed (#441) |
 | F3 | P2 | `brewfile-page.blp:82` | Taps heading `title-3`, others `title-2`. | `title-2` | Fixed |
 

@@ -2,202 +2,216 @@ using Gtk 4.0;
 using Adw 1;
 
 template $TavernBrewfilePage: Adw.Bin {
-  child: Box {
-    orientation: vertical;
+  child: Adw.BreakpointBin {
+    width-request: 360;
+    height-request: 300;
 
-    Stack brewfile_stack {
-      vexpand: true;
-      transition-type: crossfade;
+    Adw.Breakpoint {
+      condition ("max-width: 480sp")
 
-      StackPage {
-        name: "loading";
-
-        child: Adw.StatusPage loading_page {
-          title: _("Loading Brewfile packages…");
-        };
+      setters {
+        content_box.margin-start: 8;
+        content_box.margin-end: 8;
       }
+    }
 
-      StackPage {
-        name: "content";
+    child: Box {
+      orientation: vertical;
 
-        child: ScrolledWindow {
-          hscrollbar-policy: never;
-          vexpand: true;
+      Stack brewfile_stack {
+        vexpand: true;
+        transition-type: crossfade;
 
-          child: Adw.Clamp {
-            maximum-size: 1200;
-            tightening-threshold: 1100;
+        StackPage {
+          name: "loading";
 
-            child: Box content_box {
-              orientation: vertical;
-              spacing: 18;
-              margin-start: 24;
-              margin-end: 24;
-              margin-top: 12;
-              margin-bottom: 40;
+          child: Adw.StatusPage loading_page {
+            title: _("Loading Brewfile packages…");
+          };
+        }
 
-              /* What the page shows, and the reviews of the file */
-              ListBox {
-                selection-mode: none;
+        StackPage {
+          name: "content";
 
-                styles ["boxed-list"]
+          child: ScrolledWindow {
+            hscrollbar-policy: never;
+            vexpand: true;
 
-                Adw.ActionRow source_notice {
-                  title: _("Preview Only");
-                  subtitle: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
-                  use-markup: false;
+            child: Adw.Clamp {
+              maximum-size: 1200;
+              tightening-threshold: 1100;
 
-                  [prefix]
-                  Image {
-                    icon-name: "dialog-information-symbolic";
+              child: Box content_box {
+                orientation: vertical;
+                spacing: 18;
+                margin-start: 24;
+                margin-end: 24;
+                margin-top: 12;
+                margin-bottom: 40;
+
+                /* What the page shows, and the reviews of the file */
+                ListBox {
+                  selection-mode: none;
+
+                  styles ["boxed-list"]
+
+                  Adw.ActionRow source_notice {
+                    title: _("Preview Only");
+                    subtitle: _("Opening a Brewfile does not add taps or run Ruby. Package tiles are a partial preview; installation uses the complete original file, including options and other package managers.");
+                    use-markup: false;
+
+                    [prefix]
+                    Image {
+                      icon-name: "dialog-information-symbolic";
+                    }
+                  }
+
+                  Adw.ActionRow source_row {
+                    title: _("View Complete Brewfile");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      accessible-role: presentation;
+                    }
+                  }
+
+                  Adw.ActionRow deps_row {
+                    title: _("Review Brewfile Dependencies…");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      accessible-role: presentation;
+                    }
                   }
                 }
 
-                Adw.ActionRow source_row {
-                  title: _("View Complete Brewfile");
-                  activatable: true;
+                Label extra_entries_label {
+                  visible: false;
+                  wrap: true;
+                  xalign: 0;
+                  selectable: true;
+                }
 
-                  [suffix]
-                  Image {
-                    icon-name: "go-next-symbolic";
-                    accessible-role: presentation;
+                /* Taps Section */
+                Box taps_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+
+                  Label {
+                    label: _("Taps");
+                    xalign: 0.0;
+
+                    styles ["title-2"]
+                  }
+
+                  FlowBox taps_flow {
+                    selection-mode: none;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    homogeneous: false;
                   }
                 }
 
-                Adw.ActionRow deps_row {
-                  title: _("Review Brewfile Dependencies…");
-                  activatable: true;
+                /* Formulae Section */
+                Box formulae_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
 
-                  [suffix]
-                  Image {
-                    icon-name: "go-next-symbolic";
-                    accessible-role: presentation;
+                  Label {
+                    label: _("Formulae");
+                    xalign: 0.0;
+
+                    styles ["title-2"]
+                  }
+
+                  FlowBox formulae_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
                   }
                 }
-              }
 
-              Label extra_entries_label {
-                visible: false;
-                wrap: true;
-                xalign: 0;
-                selectable: true;
-              }
+                /* Casks Section */
+                Box casks_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
 
-              /* Taps Section */
-              Box taps_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
+                  Label {
+                    label: _("Casks");
+                    xalign: 0.0;
 
-                Label {
-                  label: _("Taps");
-                  xalign: 0.0;
+                    styles ["title-2"]
+                  }
 
-                  styles ["title-2"]
+                  FlowBox casks_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                  }
                 }
 
-                FlowBox taps_flow {
-                  selection-mode: none;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  homogeneous: false;
+                /* Flatpaks Section */
+                Box flatpaks_section {
+                  orientation: vertical;
+                  spacing: 8;
+                  visible: false;
+
+                  Label {
+                    label: _("Flatpaks");
+                    xalign: 0.0;
+
+                    styles ["title-2"]
+                  }
+
+                  FlowBox flatpaks_flow {
+                    selection-mode: none;
+                    homogeneous: true;
+                    column-spacing: 8;
+                    row-spacing: 8;
+                    min-children-per-line: 1;
+                    max-children-per-line: 3;
+                  }
                 }
-              }
-
-              /* Formulae Section */
-              Box formulae_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-
-                Label {
-                  label: _("Formulae");
-                  xalign: 0.0;
-
-                  styles ["title-2"]
-                }
-
-                FlowBox formulae_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                }
-              }
-
-              /* Casks Section */
-              Box casks_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-
-                Label {
-                  label: _("Casks");
-                  xalign: 0.0;
-
-                  styles ["title-2"]
-                }
-
-                FlowBox casks_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                }
-              }
-
-              /* Flatpaks Section */
-              Box flatpaks_section {
-                orientation: vertical;
-                spacing: 8;
-                visible: false;
-
-                Label {
-                  label: _("Flatpaks");
-                  xalign: 0.0;
-
-                  styles ["title-2"]
-                }
-
-                FlowBox flatpaks_flow {
-                  selection-mode: none;
-                  homogeneous: true;
-                  column-spacing: 8;
-                  row-spacing: 8;
-                  min-children-per-line: 1;
-                  max-children-per-line: 3;
-                }
-              }
+              };
             };
           };
-        };
-      }
-    }
-
-    Separator {}
-
-    ActionBar {
-      revealed: true;
-
-      [start]
-      Button remove_all_button {
-        label: _("Remove…");
-        tooltip-text: _("Remove only the Homebrew formulae and casks listed in this Brewfile");
-
-        styles ["destructive-action"]
+        }
       }
 
-      [end]
-      Button install_all_button {
-        label: _("Install Brewfile…");
-        tooltip-text: _("Install all packages from this Brewfile");
+      Separator {}
 
-        styles ["suggested-action"]
+      ActionBar {
+        revealed: true;
+
+        [start]
+        Button remove_all_button {
+          label: _("Remove…");
+          tooltip-text: _("Remove only the Homebrew formulae and casks listed in this Brewfile");
+
+          styles ["destructive-action"]
+        }
+
+        [end]
+        Button install_all_button {
+          label: _("Install Brewfile…");
+          tooltip-text: _("Install all packages from this Brewfile");
+
+          styles ["suggested-action"]
+        }
       }
-    }
+    };
   };
 }
