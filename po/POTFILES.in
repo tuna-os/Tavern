@@ -37,3 +37,6 @@ src/package.py
 src/screenshot_lightbox.py
 src/stats_dialog.py
 src/taps.py
+src/brew_commands.py
+src/brewfile_document.py
+src/git_forge.py

@@ -344,17 +344,14 @@ class TestTaskManager:
 
 
 
-# ─── TaskOperation labels ───────────────────────────────────────────────────
+# ─── TaskOperation titles ───────────────────────────────────────────────────
 
 class TestTaskOperation:
-    def test_install_label(self):
-        assert TaskOperation.label(TaskOperation.INSTALL) == 'Installing'
+    def test_install_title(self):
+        assert TaskOperation.title(TaskOperation.INSTALL, 'fd') == 'Installing fd'
 
-    def test_remove_label(self):
-        assert TaskOperation.label(TaskOperation.REMOVE) == 'Removing'
+    def test_remove_title(self):
+        assert TaskOperation.title(TaskOperation.REMOVE, 'fd') == 'Removing fd'
 
-    def test_upgrade_label(self):
-        assert TaskOperation.label(TaskOperation.UPGRADE) == 'Upgrading'
-
-    def test_unknown_label(self):
-        assert TaskOperation.label('rebuild') == 'Rebuild'
+    def test_upgrade_title(self):
+        assert TaskOperation.title(TaskOperation.UPGRADE, 'fd') == 'Upgrading fd'

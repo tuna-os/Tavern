@@ -18,6 +18,7 @@ from .backend_contracts import PackageStateBackend
 
 _log = get_logger('task_manager')
 _ = gettext.gettext
+ngettext = gettext.ngettext
 
 CANCEL_GRACE_SECONDS = 5
 
@@ -75,12 +76,25 @@ class TaskOperation:
     UPGRADE   = 'upgrade'
 
     @staticmethod
-    def label(op):
+    def title(op, name):
+        """Title of *op* on one package. Whole phrases, so a catalog can reorder them."""
         return {
-            TaskOperation.INSTALL: _('Installing'),
-            TaskOperation.REMOVE: _('Removing'),
-            TaskOperation.UPGRADE: _('Upgrading'),
-        }.get(op, op.title())
+            TaskOperation.INSTALL: _('Installing {name}'),
+            TaskOperation.REMOVE: _('Removing {name}'),
+            TaskOperation.UPGRADE: _('Upgrading {name}'),
+        }[op].format(name=name)
+
+    @staticmethod
+    def batch_title(op, count):
+        """Title of *op* on several packages."""
+        return {
+            TaskOperation.INSTALL: ngettext(
+                'Installing {count} package', 'Installing {count} packages', count),
+            TaskOperation.REMOVE: ngettext(
+                'Removing {count} package', 'Removing {count} packages', count),
+            TaskOperation.UPGRADE: ngettext(
+                'Upgrading {count} package', 'Upgrading {count} packages', count),
+        }[op].format(count=count)
 
 
 # "X was installed from tap A but you are trying to install from tap B"
@@ -134,9 +148,9 @@ class Task(GObject.Object):
         if self._title is not None:
             return self._title
         if len(self.packages) > 1:
-            return _('{operation} {count} packages').format(
-                operation=TaskOperation.label(self.operation), count=len(self.packages))
-        return f'{TaskOperation.label(self.operation)} {self.package.display_name or self.package.name}'
+            return TaskOperation.batch_title(self.operation, len(self.packages))
+        return TaskOperation.title(
+            self.operation, self.package.display_name or self.package.name)
 
     @property
     def is_active(self):

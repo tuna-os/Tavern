@@ -38,7 +38,7 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
         self._current_selection = None
 
         # Set a default title
-        self.set_title('Version History')
+        self.set_title(_('Version History'))
 
         # Build UI programmatically
         self._build_ui()
@@ -51,7 +51,8 @@ class TavernVersionHistoryDialog(Adw.NavigationPage):
 
         if package:
             _log.debug('Opening version history for %s (%s)', package.name, package.pkg_type)
-            self.set_title(f'Version History: {package.display_name or package.name}')
+            self.set_title(_('Version History: {name}').format(
+                name=package.display_name or package.name))
             self._load_version_history()
 
     def _build_ui(self):

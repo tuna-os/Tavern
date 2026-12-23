@@ -6,6 +6,7 @@ Support for fetching release/version information from different git forges.
 Currently supports: GitHub, GitLab (gitlab.com), Codeberg.
 """
 
+import gettext
 import re
 import json
 from abc import ABC, abstractmethod
@@ -15,6 +16,7 @@ from urllib.error import URLError
 from .logging_util import get_logger
 
 _log = get_logger('git_forge')
+_ = gettext.gettext
 
 
 class GitForge(ABC):
@@ -59,7 +61,7 @@ class GitHubForge(GitForge):
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
                 date = release.get('published_at', '')[:10]  # YYYY-MM-DD
-                changelog = release.get('body', '') or release.get('name', 'No description')
+                changelog = release.get('body', '') or release.get('name', _('No description'))
                 
                 if version:
                     releases.append({
@@ -111,7 +113,7 @@ class GitLabForge(GitForge):
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
                 date = release.get('released_at', '')[:10]  # YYYY-MM-DD
-                changelog = release.get('description', '') or release.get('name', 'No description')
+                changelog = release.get('description', '') or release.get('name', _('No description'))
                 
                 if version:
                     releases.append({
@@ -156,7 +158,7 @@ class CodebergForge(GitForge):
             for release in data:
                 version = release.get('tag_name', '').lstrip('v')
                 date = release.get('published_at', '')[:10]  # YYYY-MM-DD
-                changelog = release.get('body', '') or release.get('name', 'No description')
+                changelog = release.get('body', '') or release.get('name', _('No description'))
                 
                 if version:
                     releases.append({

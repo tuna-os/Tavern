@@ -243,8 +243,7 @@ class TavernWindow(Adw.ApplicationWindow):
     # ── Task manager signals ─────────────────────────────────────
     def _on_task_added(self, mgr, task):
         _log.info('Task added: %s', task.title)
-        op_label = task.title
-        self.toast_overlay.add_toast(_plain_toast(f'{op_label}…'))
+        self.toast_overlay.add_toast(_plain_toast(_('{task}…').format(task=task.title)))
 
     def _on_task_finished(self, mgr, task):
         _log.info('Task finished: %s  status=%s', task.title, task.status)
@@ -252,14 +251,14 @@ class TavernWindow(Adw.ApplicationWindow):
         from .task_manager import TaskStatus
         if pkg is None:
             self.toast_overlay.add_toast(_plain_toast(
-                task.title + ': ' + task.status_text))
+                _('{task}: {status}').format(task=task.title, status=task.status_text)))
             return
         if task.status == TaskStatus.COMPLETED:
-            verb = _('Installed') if task.operation == 'install' else (
-                _('Removed') if task.operation == 'uninstall' else _('Upgraded')
+            text = _('Installed: {name}') if task.operation == 'install' else (
+                _('Removed: {name}') if task.operation == 'uninstall' else _('Upgraded: {name}')
             )
             self.toast_overlay.add_toast(_plain_toast(
-                f'{verb}: {pkg.display_name or pkg.name}'
+                text.format(name=pkg.display_name or pkg.name)
             ))
         elif task.status == TaskStatus.FAILED:
             if task.ambiguous_taps:

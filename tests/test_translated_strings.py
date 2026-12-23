@@ -2,13 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import ast
+import io
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from tavern import package_details, package_tile, tap_page
+from tavern import (
+    brew_commands, brewfile_document, git_forge, maintenance_page, package_details, package_tile,
+    tap_page, task_manager, version_history_dialog, window,
+)
 from tavern.backend import Package
+from tavern.task_manager import Task, TaskOperation, TaskStatus
 
 SRC = Path(__file__).resolve().parent.parent / 'src'
 
@@ -112,3 +118,120 @@ def test_package_type_is_translated(translated, pkg_type):
     assert details.detail_type_badge.get_label() == f'«{pkg_type}»'
     assert details.detail_desc.get_label() == '«No description available.»'
     assert f'«{pkg_type}»' in package_tile.TavernPackageTile._accessible_label(package)
+
+
+@pytest.fixture
+def catalog(monkeypatch):
+    """Give modules a catalog that puts the names and counts before the verb."""
+    def install(module, entries):
+        monkeypatch.setattr(module, '_', lambda text: entries.get(text, text), raising=False)
+        monkeypatch.setattr(module, 'ngettext', lambda one, many, n: entries.get(
+            one if n == 1 else many, one if n == 1 else many), raising=False)
+    return install
+
+
+@pytest.mark.parametrize('operation, template', [
+    (TaskOperation.INSTALL, 'Installing {name}'),
+    (TaskOperation.REMOVE, 'Removing {name}'),
+    (TaskOperation.UPGRADE, 'Upgrading {name}'),
+])
+def test_task_title_is_one_translatable_phrase(catalog, operation, template):
+    catalog(task_manager, {template: '{name} <verb>'})
+
+    assert Task(Package({'name': 'fd'}, 'formula'), operation).title == 'fd <verb>'
+
+
+@pytest.mark.parametrize('operation, template', [
+    (TaskOperation.INSTALL, 'Installing {count} packages'),
+    (TaskOperation.REMOVE, 'Removing {count} packages'),
+    (TaskOperation.UPGRADE, 'Upgrading {count} packages'),
+])
+def test_batch_task_title_is_one_translatable_phrase(catalog, operation, template):
+    catalog(task_manager, {template: '{count} <verb>'})
+    packages = [Package({'name': name}, 'formula') for name in ('fd', 'jq')]
+
+    assert Task(packages[0], operation, packages=packages).title == '2 <verb>'
+
+
+@pytest.mark.parametrize('operation, template', [
+    ('install', 'Installed: {name}'),
+    ('uninstall', 'Removed: {name}'),
+    ('upgrade', 'Upgraded: {name}'),
+])
+def test_task_toasts_are_translatable_phrases(catalog, operation, template):
+    catalog(window, {template: '{name} <done>', '{task}…': '<begin> {task}',
+                     '{task}: {status}': '{status} <- {task}'})
+    shown = []
+    win = SimpleNamespace(
+        toast_overlay=SimpleNamespace(add_toast=lambda toast: shown.append(toast.get_title())),
+        installed_page=SimpleNamespace(refresh=lambda _backend: None), backend=None)
+    task = SimpleNamespace(
+        title='Title', package=Package({'name': 'fd'}, 'formula'), operation=operation,
+        status=TaskStatus.COMPLETED, status_text='Done')
+
+    window.TavernWindow._on_task_added(win, None, task)
+    window.TavernWindow._on_task_finished(win, None, task)
+    task.package = None
+    window.TavernWindow._on_task_finished(win, None, task)
+
+    assert shown == ['<begin> Title', 'fd <done>', 'Done <- Title']
+
+
+@pytest.mark.parametrize('action, template', [
+    ('start', 'Start: {name}'), ('stop', 'Stop: {name}'), ('restart', 'Restart: {name}')])
+def test_service_task_title_is_one_translatable_phrase(catalog, monkeypatch, action, template):
+    catalog(maintenance_page, {template: '{name} <verb>'})
+    titles = []
+    monkeypatch.setattr(maintenance_page, 'show_command',
+                        lambda _root, title, *_args, **_kwargs: titles.append(title))
+    page = SimpleNamespace(get_root=lambda: None)
+
+    maintenance_page.MaintenancePage._service_action(page, 'redis', action, 'Label')
+
+    assert titles == ['redis <verb>']
+
+
+def test_version_history_title_is_translated(catalog, monkeypatch):
+    catalog(version_history_dialog, {'Version History: {name}': '{name} <history>'})
+    dialog_class = version_history_dialog.TavernVersionHistoryDialog
+    monkeypatch.setattr(dialog_class, '_load_version_history', lambda _self: None)
+
+    dialog = dialog_class(Package({'name': 'fd'}, 'formula'), None)
+
+    assert dialog.get_title() == 'fd <history>'
+
+
+@pytest.mark.parametrize('source, template', [
+    ('brew "a"\x07', 'Line {line} of this Brewfile has the character {character}. '
+     'Tavern cannot show it as Homebrew reads it, so the file is not opened for review.'),
+    ('# coding: big5\n', 'Line {line} of this Brewfile declares a text encoding that is not UTF-8 '
+     '({declaration}). Tavern cannot show it as Homebrew reads it, '
+     'so the file is not opened for review.'),
+])
+def test_unreviewable_brewfile_notice_is_translated(catalog, source, template):
+    catalog(brewfile_document, {template: '<line {line}>'})
+
+    with pytest.raises(brewfile_document.UnreviewableBrewfile, match='^<line 1>$'):
+        brewfile_document._check_reviewable(source)
+
+
+@pytest.mark.parametrize('formula, version, message', [
+    ('a b', '1.0', 'Invalid Homebrew package name'),
+    ('fd', 'latest', 'Enter a version that starts with a number, such as 14.1.0'),
+    ('fd@2', '1.0', 'The formula suffix and requested version must match'),
+])
+def test_historical_install_input_errors_are_translated(catalog, formula, version, message):
+    catalog(brew_commands, {message: '<translated>'})
+
+    with pytest.raises(ValueError, match='^<translated>$'):
+        brew_commands.version_install_args(formula, version)
+
+
+@pytest.mark.parametrize('forge_class', [
+    git_forge.GitHubForge, git_forge.GitLabForge, git_forge.CodebergForge])
+def test_missing_release_notes_text_is_translated(catalog, monkeypatch, forge_class):
+    catalog(git_forge, {'No description': '<none>'})
+    monkeypatch.setattr(git_forge, 'urlopen', lambda _req, timeout=None: io.BytesIO(
+        json.dumps([{'tag_name': 'v1.0'}]).encode()))
+
+    assert [release['changelog'] for release in forge_class().get_releases('a', 'b')] == ['<none>']

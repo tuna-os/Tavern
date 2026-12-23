@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from dataclasses import dataclass
+import gettext
 import hashlib
 from pathlib import Path
 import re
+
+_ = gettext.gettext
 
 _ENTRY = re.compile(r'^\s*(cargo|uv|npm|vscode(?:_insiders)?|go|mas|krew|winget)\s+[\"\']([^\"\']+)[\"\']')
 
@@ -31,17 +34,19 @@ def _check_reviewable(source):
     if found:
         line = source.count('\n', 0, found.start()) + 1
         raise UnreviewableBrewfile(
-            f'Line {line} of this Brewfile has the character U+{ord(found.group()):04X}. '
-            'Tavern cannot show it as Homebrew reads it, so the file is not opened for review.')
+            _('Line {line} of this Brewfile has the character {character}. '
+              'Tavern cannot show it as Homebrew reads it, so the file is not opened for review.')
+            .format(line=line, character=f'U+{ord(found.group()):04X}'))
     lines = source.split('\n', 2)
     with_declaration = lines[:2] if lines[0].lstrip('\ufeff').startswith('#!') else lines[:1]
     for number, text in enumerate(with_declaration, 1):
         for declared in _DECLARED_ENCODING.finditer(text):
             if declared.group(1).lower() != 'utf-8':
                 raise UnreviewableBrewfile(
-                    f'Line {number} of this Brewfile declares a text encoding that is not UTF-8 '
-                    f'({declared.group()}). Tavern cannot show it as Homebrew reads it, '
-                    'so the file is not opened for review.')
+                    _('Line {line} of this Brewfile declares a text encoding that is not UTF-8 '
+                      '({declaration}). Tavern cannot show it as Homebrew reads it, '
+                      'so the file is not opened for review.')
+                    .format(line=number, declaration=declared.group()))
 
 
 @dataclass(frozen=True)
@@ -66,7 +71,7 @@ class BrewfileDocument:
 
     def verify(self):
         if hashlib.sha256(Path(self.path).read_bytes()).hexdigest() != self.digest:
-            raise ValueError('The Brewfile changed after review. Reopen it and review it again.')
+            raise ValueError(_('The Brewfile changed after review. Reopen it and review it again.'))
 
     @property
     def install_args(self):

@@ -446,7 +446,11 @@ class MaintenancePage(Adw.NavigationPage):
             self.services_list.append(row)
 
     def _service_action(self, name, action, label):
-        title = f'{label}: {name}'
+        title = {
+            'start': _('Start: {name}'),
+            'stop': _('Stop: {name}'),
+            'restart': _('Restart: {name}'),
+        }[action].format(name=name)
 
         def execute():
             task = self._manager.submit_command(('services', action, name), title)
