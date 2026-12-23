@@ -1,9 +1,10 @@
 # test_application.py
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import os
 import pytest
 import sys
-from gi.repository import GLib, Gio
+from gi.repository import GLib, Gio, Gtk
 from tavern.application import TavernApplication
 
 def test_application_command_line(tmp_path, monkeypatch):
@@ -143,3 +144,86 @@ def test_command_line_links_keep_their_kind(tmp_path, monkeypatch, args, package
     app = _brewfile_app(tmp_path, monkeypatch)
     app.do_command_line(_FakeCmdline(args, '/'))
     assert (app._package_to_open, app._package_kind, app._search_to_open) == (package, kind, query)
+
+
+@pytest.fixture
+def session_bus_client():
+    """A private session bus connection, separate from the one GApplication uses."""
+    try:
+        address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
+        connection = Gio.DBusConnection.new_for_address_sync(
+            address,
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+            | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            None, None)
+    except GLib.Error as error:
+        pytest.skip(f'no session bus available: {error.message}')
+    yield connection
+    connection.close_sync(None)
+
+
+def test_session_bus_open_delivers_links_to_window(tmp_path, monkeypatch, session_bus_client):
+    """org.freedesktop.Application.Open reaches the window from another connection."""
+    received = []
+
+    class StubWindow(Gtk.ApplicationWindow):
+        def __init__(self, application, package_to_open, package_kind):
+            super().__init__(application=application)
+            received.append(('package', package_kind, package_to_open))
+
+        def open_search(self, query):
+            received.append(('search', query))
+
+        def get_display(self):
+            return None  # keeps the app stylesheet off the shared test display
+
+        def present(self):
+            pass
+
+    monkeypatch.setattr(GLib, 'get_user_cache_dir', lambda: str(tmp_path))
+    monkeypatch.setattr('tavern.application.TavernWindow', StubWindow)
+    # Its timers would outlive this test and refresh the real catalog.
+    monkeypatch.setattr(TavernApplication, 'start_background_refresher', lambda self: None)
+    app = TavernApplication(application_id=f'org.tunaos.tavern.TestOpen{os.getpid()}')
+
+    uris = ['brew://cask/docker', 'brew://search/video%20editor']
+    errors = []
+
+    def open_next():
+        if not uris:
+            app.quit()
+            return GLib.SOURCE_REMOVE
+        session_bus_client.call(
+            app.get_application_id(), app.get_dbus_object_path(),
+            'org.freedesktop.Application', 'Open',
+            GLib.Variant('(asa{sv})', ([uris.pop(0)], {})),
+            None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, on_reply)
+        return GLib.SOURCE_REMOVE
+
+    def on_reply(connection, result):
+        try:
+            connection.call_finish(result)
+        except GLib.Error as error:
+            errors.append(error.message)
+            app.quit()
+        else:
+            open_next()
+
+    def on_timeout():
+        errors.append('timed out')
+        app.quit()
+        return GLib.SOURCE_CONTINUE  # the finally block removes it
+
+    # The idle callback runs once the main loop does, after the name is owned.
+    GLib.idle_add(open_next)
+    timeout_id = GLib.timeout_add_seconds(15, on_timeout)
+    try:
+        # Same argument as the D-Bus service file: register, but do not activate.
+        app.run(['tavern', '--gapplication-service'])
+    finally:
+        GLib.source_remove(timeout_id)
+        for window in app.get_windows():
+            window.destroy()
+
+    assert errors == []
+    assert received == [('package', 'cask', 'docker'), ('search', 'video editor')]
