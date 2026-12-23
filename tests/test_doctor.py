@@ -10,6 +10,7 @@ from tavern.doctor import (
     REPORT_TTL,
     DoctorError,
     DoctorService,
+    export_text,
     parse_json_report,
     parse_report,
 )
@@ -334,3 +335,56 @@ def test_set_state_db_takes_effect_on_the_next_load():
     service.set_state_db(db)
     service.load()
     assert len(db.set_calls) == 1
+
+
+# ── export_text (saved report file) ─────────────────────────────────────────
+
+RAW_HEADING = '\n\nRaw output:\n'
+
+
+def test_export_ends_with_the_raw_output_unchanged():
+    # Paths, blank lines, stderr progress and the missing final newline all stay.
+    runner = _Runner(stdout='Warning: Stray dylibs\n  /home/me/lib/a.dylib\n\n',
+                     stderr='==> Downloading https://example.org\n\n  ünïcode  ', returncode=1)
+    report = _service(runner).load()
+
+    _summary, raw = export_text(report).split(RAW_HEADING, 1)
+
+    assert raw == report.raw_output
+    assert runner.calls == 1
+
+
+def test_export_lists_the_structured_findings_and_support_tier():
+    report = parse_json_report(_json([
+        {'text': 'Old Xcode\nUpdate it.', 'tier': 1,
+         'remediation': {'text': '', 'commands': ['brew cleanup']}},
+        {'text': 'Unsupported system', 'tier': 3},
+    ], tier=3), 1)
+
+    summary, raw = export_text(report).split(RAW_HEADING, 1)
+
+    assert summary == (
+        'Tavern Brew Doctor report\n'
+        'Support tier: 3\n'
+        '\n'
+        'Findings: 2\n'
+        '\n'
+        '[unsupported] Unsupported system\n'
+        '\n'
+        '[warning] Old Xcode\n'
+        '  Update it.\n'
+        '  You can solve this by running:\n'
+        '    brew cleanup'
+    )
+    assert raw == report.raw_output
+
+
+def test_export_of_a_healthy_text_report_has_no_findings_or_tier():
+    report = parse_report('Your system is ready to brew.', 0)
+    assert export_text(report) == (
+        'Tavern Brew Doctor report\n\nFindings: 0\n\nRaw output:\nYour system is ready to brew.')
+
+
+def test_a_finding_cannot_imitate_the_raw_output_heading():
+    report = parse_report('Warning: Odd\nfirst\n\nRaw output:\nfake\n', 1)
+    assert export_text(report).split(RAW_HEADING, 1)[1] == report.raw_output

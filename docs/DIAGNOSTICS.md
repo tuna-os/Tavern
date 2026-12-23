@@ -20,8 +20,11 @@ For a bug report, include the app version, install channel, OS, steps to
 reproduce, expected result, actual result, and relevant logs.
 For a release failure, also include the workflow URL and source commit.
 
-The Doctor page can copy its report, show `brew config`, and queue a fix
+The Doctor page can copy its report, export it to a text file, show `brew config`, and queue a fix
 when the suggestion is a single `brew` command.
+The exported file contains the support tier, the findings, and the raw output
+exactly as the page shows it. Tavern removes nothing from it, so it can include
+local paths, your user name, and private tap names. Review it before you share it.
 The task panel can show and copy command output.
 See [Homebrew tools](HOMEBREW_FEATURES.md) for security scan coverage, safe previews,
 and which Doctor suggestions Tavern runs. For the design, see the

@@ -1,0 +1,1 @@
+Brew Doctor can now export its report: the new Export Report button saves the support tier, the findings and the unchanged raw output to a text file, after a notice that the file can include local paths, your user name and private tap names.

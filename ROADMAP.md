@@ -25,6 +25,7 @@ Part of the [TunaOS](https://tunaos.org) ecosystem.
 - ✅ Missing Homebrew detection, interactive terminal install offer, and live detection retry (#281)
 - ✅ Released version `v0.1.65` with system-first PATH ordering and missing-brew onboard dialog
 - ✅ Brew Doctor two-column layout and queued fixes for single `brew` commands (#241, #319)
+- ✅ Brew Doctor report export: save the findings and the raw output to a file (#442)
 - ✅ Focused backend state tests (#153) and one owner for catalog and package state, `CatalogStore` (#172)
 - ✅ GitHub Releases no longer stall behind tags; the Release workflow checks each channel after it publishes (#104)
 
@@ -53,7 +54,6 @@ new tags alone are not evidence of a stable release.
 
 - **Release parity** — make the `Verify release parity` job pass for each release.
   #436 tracks the removal of the retired Flatpak OCI channel from the gate.
-- **Brew Doctor** — report export (save the raw output to a file) per the [implementation proposal](docs/BREW_DOCTOR_PROPOSAL.md) (#442).
 - **Performance** — measure the proposals in #171 before changing search,
   list widgets, or cache policy. Keep feature and performance work incremental.
 - **Cask lifecycle steps** — assess Homebrew 7 declarative steps in the org tap before Ruby flight hooks expire in December 2027.
