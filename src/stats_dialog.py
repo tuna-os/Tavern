@@ -60,7 +60,9 @@ class TavernStatsDialog(Adw.Dialog):
         if total_installs <= 0:
             self.total_installs_label.set_label("---")
         else:
-            self.total_installs_label.set_label(_("{count} Total Installs").format(count=self._format_count(total_installs)))
+            self.total_installs_label.set_label(gettext.ngettext(
+                '{count} Total Install', '{count} Total Installs', total_installs
+            ).format(count=self._format_count(total_installs)))
 
         # Each bar is relative to the largest count, which is normally 365d. The
         # fraction alone says little, so each bar also states its count, as a
@@ -74,4 +76,5 @@ class TavernStatsDialog(Adw.Dialog):
             value_label.set_label(count)
             bar.update_property(
                 [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.VALUE_TEXT],
-                [period, _('{count} installs').format(count=count)])
+                [period, gettext.ngettext(
+                    '{count} install', '{count} installs', installs).format(count=count)])

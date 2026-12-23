@@ -275,7 +275,8 @@ class TavernWindow(Adw.ApplicationWindow):
     def _on_active_count_changed(self, mgr, pspec):
         count = mgr.active_count
         if count > 0:
-            self.task_button.set_tooltip_text(_('{count} task running').format(count=count) if count == 1 else _('{count} tasks running').format(count=count))
+            self.task_button.set_tooltip_text(gettext.ngettext(
+                '{count} task running', '{count} tasks running', count).format(count=count))
             self.task_indicator_stack.set_visible_child_name('active')
             self.task_count_label.set_label(str(count))
             self.task_count_label.set_visible(True)
@@ -327,7 +328,8 @@ class TavernWindow(Adw.ApplicationWindow):
         # outdated-changed is re-emitted several times during loading.
         if count > 0 and count != self._toasted_outdated_count:
             self._toasted_outdated_count = count
-            msg = _('{count} package can be updated').format(count=count) if count == 1 else _('{count} packages can be updated').format(count=count)
+            msg = gettext.ngettext(
+                '{count} package can be updated', '{count} packages can be updated', count).format(count=count)
             self.toast_overlay.add_toast(Adw.Toast.new(msg))
 
     def _on_backend_loading_changed(self, backend, _pspec):

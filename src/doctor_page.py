@@ -362,10 +362,10 @@ class TavernDoctorPage(Adw.Bin):
         if not hasattr(self, 'fix_all_banner') or self.fix_all_banner is None:
             return
         runnable_count = sum(1 for issue in report.issues if issue.is_runnable) if report else 0
-        if runnable_count == 1:
-            self.fix_all_banner.set_title(_('1 issue can be fixed automatically'))
-        elif runnable_count > 1:
-            self.fix_all_banner.set_title(_('{count} issues can be fixed automatically').format(count=runnable_count))
+        if runnable_count:
+            self.fix_all_banner.set_title(gettext.ngettext(
+                '{count} issue can be fixed automatically',
+                '{count} issues can be fixed automatically', runnable_count).format(count=runnable_count))
         self.fix_all_banner.set_revealed(runnable_count > 0 and self._task_manager is not None)
 
     def _on_fix_all_clicked(self, _banner):

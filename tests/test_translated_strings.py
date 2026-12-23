@@ -246,3 +246,29 @@ def test_missing_release_notes_text_is_translated(catalog, monkeypatch, forge_cl
         json.dumps([{'tag_name': 'v1.0'}]).encode()))
 
     assert [release['changelog'] for release in forge_class().get_releases('a', 'b')] == ['<none>']
+
+
+@pytest.mark.parametrize('count, tooltip, toast', [
+    (1, '1 task running', '1 package can be updated'),
+    (3, '3 tasks running', '3 packages can be updated'),
+])
+def test_window_counts_use_the_plural_forms_of_the_catalog(monkeypatch, count, tooltip, toast):
+    forms = []
+    monkeypatch.setattr(window.gettext, 'ngettext',
+                        lambda one, many, n: forms.append(n) or (one if n == 1 else many))
+    shown = []
+    ignore = SimpleNamespace(
+        set_visible_child_name=lambda _name: None, set_label=lambda _text: None,
+        set_visible=lambda _value: None, set_badge_number=lambda _count: None,
+        set_needs_attention=lambda _value: None)
+    win = SimpleNamespace(
+        task_button=SimpleNamespace(set_tooltip_text=shown.append),
+        task_indicator_stack=ignore, task_count_label=ignore, _toasted_outdated_count=0,
+        main_stack=SimpleNamespace(get_page=lambda _child: ignore), installed_page=None,
+        toast_overlay=SimpleNamespace(add_toast=lambda item: shown.append(item.get_title())))
+
+    window.TavernWindow._on_active_count_changed(win, SimpleNamespace(active_count=count), None)
+    window.TavernWindow._on_outdated_count_changed(win, None, count)
+
+    assert shown == [tooltip, toast]
+    assert forms == [count, count]
