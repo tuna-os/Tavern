@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import pytest
-from gi.repository import Adw, Gtk, Gdk, GLib
+from gi.repository import Adw, Gtk, GLib
 from tavern.search_page import TavernSearchPage
 from tavern.backend import Package, BrewBackend
 from tavern.package_tile import TavernPackageTile
@@ -17,6 +17,15 @@ def test_result_filters_button_has_visible_label():
     assert content.get_label() == 'Filters'
     assert page._result_filters.has_css_class('flat')
     assert page._result_filters.get_tooltip_text() == 'Filter results'
+
+
+def test_search_box_is_a_labelled_search_entry():
+    page = TavernSearchPage()
+
+    assert isinstance(page.search_entry, Gtk.SearchEntry)
+    assert page.search_entry.get_accessible_role() == Gtk.AccessibleRole.SEARCH_BOX
+    assert Gtk.test_accessible_has_property(
+        page.search_entry, Gtk.AccessibleProperty.LABEL)
 
 
 def test_search_page_workflows(tmp_path, monkeypatch):
@@ -60,14 +69,12 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     page.search_entry.set_text('rip')
     page.set_packages([], [])
     
-    # Test clear button
-    page.clear_button.emit('clicked')
-    assert page.search_entry.get_text() == ''
+    # The built-in clear icon empties the entry
+    page.search_entry.set_text('')
     assert page.search_stack.get_visible_child_name() == 'empty'
     
     # Test typing query triggers debounce timeout
     page.search_entry.set_text('rip')
-    assert page.clear_button.get_visible() is True
     assert page._search_timeout is not None
     
     # Cancel previous timeout to prevent execution of standard source
@@ -137,7 +144,7 @@ def test_search_page_workflows(tmp_path, monkeypatch):
     target_tile = page.results_flow.get_first_child().get_child()
 
     # Enter activates the first useful result for keyboard-only navigation.
-    assert page._on_search_key_pressed(None, Gdk.KEY_Return, 0, 0) is True
+    page.search_entry.emit('activate')
     assert len(activated_pkgs) == 1
     
     page._on_tile_clicked(target_tile)

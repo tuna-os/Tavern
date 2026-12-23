@@ -148,6 +148,25 @@ def test_package_details_empty(tmp_path, monkeypatch):
     assert details is not None
 
 
+def test_info_rows_are_action_rows_described_by_their_value():
+    details = TavernPackageDetails(package=None, backend=None, task_manager=None)
+
+    for name, title in (
+        ('version', 'Version'),
+        ('license', 'License'),
+        ('security', 'Security'),
+        ('homepage', 'Homepage'),
+        ('installs', 'Installs (90 days)'),
+    ):
+        row = getattr(details, f'{name}_row')
+        assert isinstance(row, Adw.ActionRow)
+        assert row.get_title() == title
+        assert getattr(details, f'{name}_label').is_ancestor(row)
+        # The value is a suffix, so the row must point a screen reader to it.
+        assert Gtk.test_accessible_has_relation(
+            row, Gtk.AccessibleRelation.DESCRIBED_BY)
+
+
 def test_remove_button_is_a_plain_pill_like_the_tile():
     details = TavernPackageDetails(package=None, backend=None, task_manager=None)
 

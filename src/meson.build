@@ -85,6 +85,7 @@ tavern_sources = [
   'url_security.py',
   'backend_icons.py',
   'git_forge.py',
+  'loading_page.py',
   'package_tile.py',
   'package_details.py',
   'asset_loader.py',

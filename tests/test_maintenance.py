@@ -1,7 +1,7 @@
 """UI and queue safety contracts use fake commands, not the host package manager."""
 from types import SimpleNamespace
 import pytest
-from gi.repository import Gtk
+from gi.repository import Adw, Gtk
 from tavern import command_dialog, maintenance_page, brew_commands
 from tavern.backend import Package
 from tavern.task_manager import TaskManager, TaskStatus
@@ -137,11 +137,46 @@ def test_completed_read_does_not_reopen_closed_dialog(monkeypatch):
     assert not dialog.get_response_enabled('confirm')
 
 
+def _walk(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from _walk(child)
+        child = child.get_next_sibling()
+
+
+def _assert_button_content(button, icon_name, label):
+    content = button.get_child()
+    assert isinstance(content, Adw.ButtonContent)
+    assert content.get_icon_name() == icon_name
+    assert content.get_label() == label
+    # At 360px a shrinkable label becomes a bare ellipsis.
+    assert not content.get_can_shrink()
+
+
+def test_row_buttons_show_icon_and_label():
+    page = maintenance_page.MaintenancePage(SimpleNamespace())
+    page._show_services(SimpleNamespace(stderr=''),
+                        [{'name': 'postgresql@17', 'status': 'started'}])
+    labels = [widget.get_label() for widget in _walk(page)
+              if isinstance(widget, Adw.ButtonContent)]
+    assert labels.count('Preview…') == 2
+    for label in ('Start', 'Stop', 'Restart'):
+        assert label in labels
+
+
 def test_maintenance_page_has_redesigned_structure_and_icons():
     page = maintenance_page.MaintenancePage(SimpleNamespace())
-    assert page.scan_button.get_icon_name() == 'security-high-symbolic'
-    assert page.services_button.get_icon_name() == 'view-refresh-symbolic'
+    for button, icon_name, label in (
+        (page.scan_button, 'security-high-symbolic', 'Scan'),
+        (page.services_button, 'view-refresh-symbolic', 'Refresh'),
+        (page.version_button, 'system-software-install-symbolic', 'Review Install…'),
+    ):
+        _assert_button_content(button, icon_name, label)
+    # Icon only: a second label leaves no room for the group title at 360px.
     assert page.view_output_button.get_icon_name() == 'text-x-generic-symbolic'
+    assert Gtk.test_accessible_has_property(
+        page.view_output_button, Gtk.AccessibleProperty.LABEL)
     assert page.security_status_row is not None
     assert page.security_status_icon.get_icon_name() == 'security-high-symbolic'
     page.formula_entry.set_text('ripgrep')

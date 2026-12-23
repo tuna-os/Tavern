@@ -10,6 +10,7 @@ gi.require_version('Adw', '1')
 from gi.repository import Adw, Gtk, GObject
 from .package_tile import TavernPackageTile, clear_flow
 from .catalog_policy import DEFAULT_CURATION, curation_section, curated_packages
+from .loading_page import show_spinner
 from .logging_util import get_logger
 
 _log = get_logger('browse_page')
@@ -41,12 +42,14 @@ class TavernBrowsePage(Adw.Bin):
     }
 
     browse_stack = Gtk.Template.Child()
+    loading_page = Gtk.Template.Child()
     popular_flow = Gtk.Template.Child()
     casks_flow = Gtk.Template.Child()
     recent_flow = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        show_spinner(self.loading_page)
         self._backend = None
         self._curation = DEFAULT_CURATION
         self._formulae = []

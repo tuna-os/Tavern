@@ -67,6 +67,24 @@ def test_task_button_uses_standard_button_shape():
         win.close()
 
 
+def test_window_loading_screen_shows_backend_status():
+    app = TavernApplication(
+        version="1.0.0",
+        application_id="org.tunaos.tavern.TestWindowLoading",
+    )
+    app.register(None)
+
+    win = TavernWindow(application=app)
+    try:
+        page = win.content_stack.get_child_by_name("loading")
+        assert isinstance(page, Adw.StatusPage)
+        win.backend.loading_status = "Loading <casks> & more"
+        assert page.get_title() == "Loading <casks> & more"
+        assert win.loading_progress_bar.is_ancestor(page)
+    finally:
+        win.close()
+
+
 def test_window_header_title_switches_at_narrow_width():
     app = TavernApplication(
         version="1.0.0",

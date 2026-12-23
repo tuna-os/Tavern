@@ -1,0 +1,1 @@
+Search uses a standard search entry with an accessible name, loading screens show a moving spinner with a title, and Doctor, package info and Maintenance use standard libadwaita lists, rows and labelled buttons.

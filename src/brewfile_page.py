@@ -12,6 +12,7 @@ import gettext
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from .backend import Package
 from .package_tile import TavernPackageTile
+from .loading_page import show_spinner
 from .logging_util import get_logger
 from .brewfile_plan import build_plan
 from .brewfile_document import BrewfileDocument
@@ -33,6 +34,7 @@ class TavernBrewfilePage(Adw.Bin):
     }
 
     brewfile_stack = Gtk.Template.Child()
+    loading_page = Gtk.Template.Child()
     taps_section = Gtk.Template.Child()
     taps_flow = Gtk.Template.Child()
     formulae_section = Gtk.Template.Child()
@@ -50,6 +52,7 @@ class TavernBrewfilePage(Adw.Bin):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        show_spinner(self.loading_page)
         self.backend = None
         self.task_manager = None
         self.runner = None

@@ -10,6 +10,7 @@ gi.require_version('Adw', '1')
 from gi.repository import Adw, Gtk, GObject, Pango
 from .catalog_policy import CatalogFilters, filter_packages, sort_packages
 from .package_tile import TavernPackageTile, clear_flow
+from .loading_page import show_spinner
 from .logging_util import get_logger
 
 _log = get_logger('installed_page')
@@ -44,6 +45,7 @@ class TavernInstalledPage(Adw.Bin):
     }
 
     installed_stack = Gtk.Template.Child()
+    loading_page = Gtk.Template.Child()
     installed_toolbar = Gtk.Template.Child()
     search_entry = Gtk.Template.Child()
     no_results_label = Gtk.Template.Child()
@@ -55,6 +57,7 @@ class TavernInstalledPage(Adw.Bin):
     update_all_button = Gtk.Template.Child()
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        show_spinner(self.loading_page)
         self._backend = None
         self._task_manager = None
         self._outdated_data = {}

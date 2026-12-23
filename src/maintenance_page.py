@@ -10,6 +10,12 @@ from .command_dialog import show_command
 _ = gettext.gettext
 
 
+def _labelled_button(icon_name, label, **kwargs):
+    # Gtk.Button(label=..., icon_name=...) keeps only the icon.
+    content = Adw.ButtonContent(icon_name=icon_name, label=label)
+    return Gtk.Button(child=content, **kwargs)
+
+
 class MaintenancePage(Adw.NavigationPage):
     def __init__(self, manager, runner=None):
         super().__init__(title=_('Maintenance'))
@@ -49,7 +55,7 @@ class MaintenancePage(Adw.NavigationPage):
             description=_('Check installed formulae against known vulnerabilities via OSV.dev.')
         )
 
-        self.scan_button = Gtk.Button(label=_('Scan'), icon_name='security-high-symbolic', valign=Gtk.Align.CENTER)
+        self.scan_button = _labelled_button('security-high-symbolic', _('Scan'), valign=Gtk.Align.CENTER)
         self.scan_button.add_css_class('suggested-action')
         self.scan_button.add_css_class('pill')
         self.scan_button.set_tooltip_text(_('Scan Installed Packages'))
@@ -57,10 +63,10 @@ class MaintenancePage(Adw.NavigationPage):
         self.scan_button.connect('clicked', self._scan)
 
         self._security_output = ''
-        self.view_output_button = Gtk.Button(label=_('View Log'), icon_name='text-x-generic-symbolic',
-                                             valign=Gtk.Align.CENTER)
+        self.view_output_button = Gtk.Button(icon_name='text-x-generic-symbolic', valign=Gtk.Align.CENTER)
         self.view_output_button.add_css_class('flat')
         self.view_output_button.set_tooltip_text(_('View raw security scan output'))
+        self.view_output_button.update_property([Gtk.AccessibleProperty.LABEL], [_('View Log')])
         self.view_output_button.set_sensitive(False)
         self.view_output_button.connect('clicked', lambda _b: show_command(
             self.get_root(), _('Security Scan Output'),
@@ -102,8 +108,7 @@ class MaintenancePage(Adw.NavigationPage):
             title=_('Background Services'),
             description=_('Manage background services for your user account.')
         )
-        self.services_button = Gtk.Button(label=_('Refresh'), icon_name='view-refresh-symbolic',
-                                          valign=Gtk.Align.CENTER)
+        self.services_button = _labelled_button('view-refresh-symbolic', _('Refresh'), valign=Gtk.Align.CENTER)
         self.services_button.add_css_class('pill')
         self.services_button.set_tooltip_text(_('Refresh Services'))
         self.services_button.update_property([Gtk.AccessibleProperty.LABEL], [_('Refresh services')])
@@ -143,7 +148,7 @@ class MaintenancePage(Adw.NavigationPage):
             icon.add_css_class('dim-label')
             row.add_prefix(icon)
 
-            button = Gtk.Button(label=btn_label, icon_name='system-search-symbolic', valign=Gtk.Align.CENTER)
+            button = _labelled_button('system-search-symbolic', btn_label, valign=Gtk.Align.CENTER)
             button.set_tooltip_text(btn_label)
             button.update_property([Gtk.AccessibleProperty.LABEL], [btn_label])
             button.connect('clicked', lambda _b, cmd=command, label=title:
@@ -178,11 +183,7 @@ class MaintenancePage(Adw.NavigationPage):
         icon_inst.add_css_class('dim-label')
         install_row.add_prefix(icon_inst)
 
-        self.version_button = Gtk.Button(
-            label=_('Review Install…'),
-            icon_name='system-software-install-symbolic',
-            valign=Gtk.Align.CENTER
-        )
+        self.version_button = _labelled_button('system-software-install-symbolic', _('Review Install…'), valign=Gtk.Align.CENTER)
         self.version_button.add_css_class('suggested-action')
         self.version_button.connect('clicked', self._version_install)
         install_row.add_suffix(self.version_button)
@@ -417,7 +418,7 @@ class MaintenancePage(Adw.NavigationPage):
                 halign=Gtk.Align.CENTER
             )
 
-            start_btn = Gtk.Button(label=_('Start'), icon_name='media-playback-start-symbolic')
+            start_btn = _labelled_button('media-playback-start-symbolic', _('Start'))
             if not is_running:
                 start_btn.add_css_class('suggested-action')
             start_btn.connect('clicked', lambda _b, name=service['name']:
@@ -426,7 +427,7 @@ class MaintenancePage(Adw.NavigationPage):
             start_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Start')])
             buttons.append(start_btn)
 
-            stop_btn = Gtk.Button(label=_('Stop'), icon_name='media-playback-stop-symbolic')
+            stop_btn = _labelled_button('media-playback-stop-symbolic', _('Stop'))
             if is_running:
                 stop_btn.add_css_class('destructive-action')
             stop_btn.connect('clicked', lambda _b, name=service['name']:
@@ -435,7 +436,7 @@ class MaintenancePage(Adw.NavigationPage):
             stop_btn.update_property([Gtk.AccessibleProperty.LABEL], [_('Stop')])
             buttons.append(stop_btn)
 
-            restart_btn = Gtk.Button(label=_('Restart'), icon_name='view-refresh-symbolic')
+            restart_btn = _labelled_button('view-refresh-symbolic', _('Restart'))
             restart_btn.connect('clicked', lambda _b, name=service['name']:
                                 self._service_action(name, 'restart', _('Restart')))
             restart_btn.set_tooltip_text(_('Restart'))

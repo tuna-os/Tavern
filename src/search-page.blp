@@ -32,41 +32,20 @@ template $TavernSearchPage: Adw.Bin {
 
           child: Box {
             spacing: 8;
-            height-request: 40;
 
-            Image {
-              icon-name: "system-search-symbolic";
-            }
-
-            Text search_entry {
+            SearchEntry search_entry {
               hexpand: true;
               placeholder-text: _("Search formulae, casks, and more…");
+
+              accessibility {
+                label: _("Search packages");
+              }
             }
 
             Gtk.Spinner search_spinner {
               visible: false;
-              width-request: 16;
-              height-request: 16;
+              spinning: true;
             }
-
-            Button clear_button {
-              visible: false;
-              icon-name: "edit-clear-symbolic";
-              tooltip-text: _("Clear Search");
-
-              accessibility {
-                label: _("Clear search");
-              }
-
-              styles [
-                "flat",
-                "circular",
-              ]
-            }
-
-            styles [
-              "search-box",
-            ]
           };
         };
       }
