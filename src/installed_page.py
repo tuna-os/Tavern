@@ -106,14 +106,16 @@ class TavernInstalledPage(Adw.Bin):
         backend.connect('casks-loaded', self._on_packages_loaded)
         backend.connect('outdated-changed', self._on_outdated_changed)
 
+    @staticmethod
+    def _updates_text(count):
+        return gettext.ngettext(
+            '{count} update available', '{count} updates available', count).format(count=count)
+
     def _on_outdated_changed(self, backend, outdated_data):
         self._outdated_data = dict(outdated_data) if outdated_data else {}
         count = len(outdated_data) if outdated_data else 0
         self.updates_section.set_visible(count > 0)
-        if count == 1:
-            self.updates_count_label.set_text('1 update available')
-        else:
-            self.updates_count_label.set_text(f'{count} updates available')
+        self.updates_count_label.set_text(self._updates_text(count))
         self.update_all_button.set_sensitive(count > 0)
         self.emit('outdated-count-changed', count)
         self.refresh(backend)
@@ -199,12 +201,8 @@ class TavernInstalledPage(Adw.Bin):
             self._append_tile(self.installed_flow, pkg, outdated=False)
 
         self.updates_section.set_visible(bool(updates))
-        if len(updates) == 1:
-            self.updates_count_label.set_text('1 update available')
-        elif updates:
-            self.updates_count_label.set_text(f'{len(updates)} updates available')
-        else:
-            self.updates_count_label.set_text('No updates available')
+        self.updates_count_label.set_text(
+            self._updates_text(len(updates)) if updates else _('No updates available'))
         self.update_all_button.set_sensitive(bool(updates))
 
         self.no_results_label.set_visible(not installed)

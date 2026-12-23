@@ -26,6 +26,9 @@ class TavernStatsDialog(Adw.Dialog):
     bar_30d = Gtk.Template.Child()
     bar_90d = Gtk.Template.Child()
     bar_365d = Gtk.Template.Child()
+    bar_value_30d = Gtk.Template.Child()
+    bar_value_90d = Gtk.Template.Child()
+    bar_value_365d = Gtk.Template.Child()
 
     def __init__(self, package, **kwargs):
         super().__init__(**kwargs)
@@ -57,14 +60,21 @@ class TavernStatsDialog(Adw.Dialog):
         if total_installs <= 0:
             self.total_installs_label.set_label("---")
         else:
-            self.total_installs_label.set_label(_("{count} Total Installs").format(count=self._format_count(total_installs)))
+            self.total_installs_label.set_label(gettext.ngettext(
+                '{count} Total Install', '{count} Total Installs', total_installs
+            ).format(count=self._format_count(total_installs)))
 
-        # Set progress bars based on the relative fraction (normalized to the max, which is likely 365d)
-        if max_installs > 0:
-            self.bar_30d.set_fraction(pkg.installs_30d / max_installs)
-            self.bar_90d.set_fraction(pkg.installs_90d / max_installs)
-            self.bar_365d.set_fraction(pkg.installs_365d / max_installs)
-        else:
-            self.bar_30d.set_fraction(0.0)
-            self.bar_90d.set_fraction(0.0)
-            self.bar_365d.set_fraction(0.0)
+        # Each bar is relative to the largest count, which is normally 365d. The
+        # fraction alone says little, so each bar also states its count, as a
+        # label and to assistive technology.
+        for bar, value_label, period, installs in (
+                (self.bar_30d, self.bar_value_30d, _('Last 30 days'), pkg.installs_30d),
+                (self.bar_90d, self.bar_value_90d, _('Last 90 days'), pkg.installs_90d),
+                (self.bar_365d, self.bar_value_365d, _('Last 365 days'), pkg.installs_365d)):
+            count = self._format_count(installs)
+            bar.set_fraction(installs / max_installs if max_installs > 0 else 0.0)
+            value_label.set_label(count)
+            bar.update_property(
+                [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.VALUE_TEXT],
+                [period, gettext.ngettext(
+                    '{count} install', '{count} installs', installs).format(count=count)])

@@ -163,8 +163,9 @@ class CacheMixin:
             _log.debug('System Homebrew cache not found at %s', path)
             return None
         try:
-            display_name = "formulae" if pkg_type == "formula" else "casks"
-            self._update_status(_(f"Reading system Homebrew {display_name} catalog…"))
+            display_name = _("formulae") if pkg_type == "formula" else _("casks")
+            self._update_status(_("Reading system Homebrew {catalog} catalog…").format(
+                catalog=display_name))
             _log.info('Found system Homebrew cached JWS file for %s at %s', pkg_type, path)
             with open(path, 'r', encoding='utf-8') as f:
                 jws_data = json.load(f)

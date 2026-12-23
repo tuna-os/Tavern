@@ -44,6 +44,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | `audit/before-installed-light.png` | Installed toolbar wider than its content |
 | `audit/before-doctor-light.png` | Doctor two-column layout and red stderr text |
 | `audit/before-maintenance-dark.png` | Maintenance buttons are icon-only and unlabeled |
+| `audit/after-441-360.png`, `audit/after-441-default.png` | Details error, Brewfile, Doctor, Taps and Stats after #441, light and dark |
 | `audit/browse-dark.png`, `audit/task-panel-empty-dark.png`, `audit/menu-dark.png` | Dark reference captures |
 
 ## Cross-cutting findings (style.css, tiles, shared)
@@ -65,7 +66,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | S13 | P2 | `package-tile.blp:146` vs `package-details.blp:127` | Tile Remove is a plain pill; details Remove is `destructive-action`. | Pick one. HIG suggests plain button plus a confirm. | Fixed (plain Remove on tile and details) |
 | S14 | P3 | `browse-page.blp:74,83` and 8 more (`margin-start: 4` on headings) | Heading alignment hack against card edges. | Align with the FlowBox margin instead | Fixed |
 | S15 | P2 | `browse/search/tap max-children 3`, `installed 2`, `brewfile 4` | Column counts differ per page, so tiles change width page to page. | One shared policy | Fixed (one to three columns on every tile page) |
-| S16 | P2 | `tap_page.py:143,277-281,437-559`, `package_details.py:154`, `doctor_page.py` | Many user strings are not wrapped in `_()` (tap toasts, f-strings, package type). | Wrap and use `.format()` | Partly fixed |
+| S16 | P2 | `tap_page.py:143,277-281,437-559`, `package_details.py:154`, `doctor_page.py` | Many user strings are not wrapped in `_()` (tap toasts, f-strings, package type). | Wrap and use `.format()` | Fixed (#441) |
 
 ## Window and header (`window.blp`)
 
@@ -102,7 +103,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | T1 | P1 | `tap-page.blp:13-14` | Under 600sp the tap sidebar is hidden with no replacement. A narrow user cannot choose a tap. | `AdwNavigationSplitView` or a dropdown at narrow width | Open |
 | T2 | P2 | `tap-page.blp:68-81` | Add and Remove buttons: tooltip only, no accessible label. | Add labels | Fixed |
 | T3 | P3 | `tap-page.blp:54-58` | Sidebar header margins 16/8/8/4. | 12/6/6/6 | Fixed |
-| T4 | P3 | `tap-page.blp:27` | Empty state uses the default 128px status icon (large at 360). | `compact` style | Open |
+| T4 | P3 | `tap-page.blp:27` | Empty state uses the default 128px status icon (large at 360). | `compact` style | Fixed (#441) |
 
 ## Doctor
 
@@ -110,7 +111,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- | --- | --- |
 | D1 | P1 | `doctor-page.blp:22-50,93` | Minimum width 613px. A 280px sidebar plus a header row with title-1, spinner and three buttons. No breakpoint. | `AdwBreakpointBin`: stack columns under 600sp; Configuration button on its own row | Fixed |
 | D2 | P2 | `doctor-page.blp:112` | Selectable findings use `boxed-list`, which has no good selected state. | `navigation-sidebar` | Open |
-| D3 | P2 | `doctor-page.blp:66-72`, `doctor_page.py` | brew stderr progress text ("==> Downloading…") appears in red as the error label. | Show only real failures as errors | Open |
+| D3 | P2 | `doctor-page.blp:66-72`, `doctor_page.py` | brew stderr progress text ("==> Downloading…") appears in red as the error label. | Show only real failures as errors | Fixed (#441) |
 | D4 | P2 | `doctor-page.blp:148-158` | Empty detail pane is a bare label. | `AdwStatusPage` (compact) | Open |
 | D5 | P3 | `doctor-page.blp:27` | `title-1` "Brew Doctor" repeats the tab name; other pages use `title-2`. | Drop or demote | Fixed (demoted to `title-2`) |
 | D6 | P3 | `doctor_page.py:245,286` | Copy buttons have a tooltip but no accessible label. | Add | Fixed |
@@ -121,7 +122,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- | --- | --- |
 | PD1 | P2 | `package-details.blp:207-363` | Info rows are hand-built `ListBoxRow` + `Box`, margins 10, with the Homepage row stacked and the others in a line. Use `AdwActionRow` (title, suffix value). | Convert | Open |
 | PD2 | P2 | `package-details.blp:62-144` | Header keeps a 96px icon beside the title and four buttons at 360. | Stack vertically under 480sp | Open |
-| PD3 | P2 | `package-details.blp:147` | Failed operations show a small red caption. | `AdwBanner` or toast | Open |
+| PD3 | P2 | `package-details.blp:147` | Failed operations show a small red caption. | `AdwBanner` or toast | Fixed (#441) |
 | PD4 | P2 | `package-details.blp:136-141` | Pin toggle: icon-only, tooltip only. | Accessible label | Fixed |
 | PD5 | P3 | `package-details.blp` margins 16/20/40 | Off-scale spacing. | 18/18/36 | Fixed |
 
@@ -130,7 +131,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | ID | Sev | Where | Finding | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
 | F1 | P1 | `brewfile-page.blp:112,136,160` | `min-children-per-line: 2` forces two tiles side by side, about 690px minimum. | 1 | Fixed |
-| F2 | P2 | `brewfile-page.blp:54-71` | The notice is a long body paragraph; the two buttons are unstyled and left-aligned. | `AdwBanner` or a boxed group with `AdwActionRow`s | Open |
+| F2 | P2 | `brewfile-page.blp:54-71` | The notice is a long body paragraph; the two buttons are unstyled and left-aligned. | `AdwBanner` or a boxed group with `AdwActionRow`s | Fixed (#441) |
 | F3 | P2 | `brewfile-page.blp:82` | Taps heading `title-3`, others `title-2`. | `title-2` | Fixed |
 
 ## Maintenance (built in Python)
@@ -146,7 +147,7 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | --- | --- | --- | --- | --- | --- |
 | G1 | P2 | `task_panel.py:109-115` | Cancel and Output buttons: untranslated text, no accessible name on Output, full-weight buttons inside rows. | `flat`, translated labels | Fixed |
 | G2 | P3 | `task-panel.blp:30` | Empty state fills the 440x520 dialog with a 128px icon. | `compact` | Fixed |
-| G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Strings fixed; rest Open |
+| G3 | P2 | `stats-dialog.blp:20-141` | Content is not scrollable; the bar chart has no value labels or text alternative; "30d", "90d", "365d" and "Total Installs" were not translatable. | Scroll, labels | Fixed (#441) |
 | G4 | P3 | `screenshot_lightbox.py:16`, `style.css:213` | Lightbox is an `AdwWindow`; `.lightbox-close-button` has margin 16 on each of five controls. | `AdwDialog` or `AdwBin` overlay; margin 0 | Fixed (margins fixed in #507; remains an `AdwWindow` for its fullscreen toplevel) |
 | G5 | P3 | `tap_page.py:290-529` | Dialog text was not translatable. All use `AdwAlertDialog` with correct response order and appearance. | `_()` | Fixed |
 | G6 | P3 | `package-tile.blp:35-80` | Tile is focusable but its focus ring is the generic card outline. Not checked with keyboard. | Verify and style | Open |
@@ -163,10 +164,9 @@ tracking issue. **Judgment** means a design decision for the maintainer.
 | Severity | Count | Fixed or settled | Open or Judgment |
 | --- | --- | --- | --- |
 | P1 | 9 | 7 | 2 |
-| P2 | 23 | 11 | 12 |
-| P3 | 25 | 23 | 2 |
+| P2 | 23 | 16 | 7 |
+| P3 | 25 | 24 | 1 |
 
-Every remaining open row is covered by draft PR #445, #446 or #447.
+Every remaining open row is covered by draft PR #445 or #447.
 
-Rows marked "Partly fixed" or "Strings fixed" count as open, because part of
-the work remains. W1 and D1 share one root cause but appear in both tables.
+W1 and D1 share one root cause but appear in both tables.

@@ -12,6 +12,11 @@ from gi.repository import Adw, Gtk, GObject
 _ = gettext.gettext
 
 
+def package_type_label(pkg_type):
+    """Name of a package type for the user."""
+    return {'cask': _('cask'), 'flatpak': _('flatpak')}.get(pkg_type, _('formula'))
+
+
 def clear_flow(container):
     """Remove all children from a FlowBox/Box, unbinding any package tiles.
 
@@ -109,14 +114,14 @@ class TavernPackageTile(Adw.Bin):
             self.type_badge.remove_css_class('cask-badge')
             self.type_badge.add_css_class('font-badge')
         elif package.pkg_type == 'cask':
-            self.type_badge.set_label(_('cask'))
+            self.type_badge.set_label(package_type_label(package.pkg_type))
             self.type_badge.add_css_class('cask-badge')
         elif package.pkg_type == 'flatpak':
-            self.type_badge.set_label(_('flatpak'))
+            self.type_badge.set_label(package_type_label(package.pkg_type))
             self.type_badge.remove_css_class('cask-badge')
             self.type_badge.add_css_class('flatpak-badge')
         else:
-            self.type_badge.set_label(_('formula'))
+            self.type_badge.set_label(package_type_label(package.pkg_type))
             self.type_badge.remove_css_class('cask-badge')
 
         self._sync_state()
@@ -135,9 +140,9 @@ class TavernPackageTile(Adw.Bin):
 
     @staticmethod
     def _accessible_label(package):
-        parts = [package.display_name or package.name, package.pkg_type]
+        parts = [package.display_name or package.name, package_type_label(package.pkg_type)]
         if package.installed:
-            parts.append('installed')
+            parts.append(_('installed'))
         if package.has_known_vulnerability:
             parts.append(package.advisory_summary)
         return ', '.join(parts)

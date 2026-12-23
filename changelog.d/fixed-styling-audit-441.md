@@ -1,0 +1,2 @@
+Failed package operations now show a banner that you can dismiss, and Brew Doctor no longer shows download progress as a red error. The Brewfile notice and its two actions share one list, the empty Taps page is compact, and the install statistics scroll and state a value for each bar.
+Text from the Taps page, package details, tasks, services, version history, Brewfile checks and catalog loading can now be translated, with task titles as whole phrases, and the launcher selects Tavern's translation catalog for Python text.

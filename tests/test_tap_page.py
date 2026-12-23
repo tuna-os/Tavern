@@ -117,6 +117,7 @@ def test_tap_page_workflows(tmp_path, monkeypatch):
     # Emit taps loaded (no taps path)
     backend.emit('taps-loaded', {})
     assert page.tap_page_stack.get_visible_child_name() == 'no-taps'
+    assert page.tap_page_stack.get_visible_child().has_css_class('compact')
     
     # Emit taps loaded with 1 tap (populated path)
     pkg_rg = Package({'name': 'ripgrep', 'desc': 'rg'}, 'formula')

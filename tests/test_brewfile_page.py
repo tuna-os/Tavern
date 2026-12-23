@@ -255,7 +255,7 @@ def test_brewfile_that_the_review_cannot_show_is_not_opened(tmp_path, monkeypatc
 
     assert page._document is None
     assert page.parsed_data is None
-    assert 'U+0000' in page.source_notice.get_label()
+    assert 'U+0000' in page.source_notice.get_subtitle()
     page._on_install_all_clicked(None)
     page._show_dependencies(None)
     page._show_source(None)
@@ -288,3 +288,24 @@ def test_brewfile_tile_flows_use_one_to_three_columns():
     for flow in (page.formulae_flow, page.casks_flow, page.flatpaks_flow):
         assert flow.get_min_children_per_line() == 1
         assert flow.get_max_children_per_line() == 3
+
+
+def test_notice_and_actions_share_one_boxed_list(monkeypatch):
+    """The notice and both actions are rows of one group (#441, F2)."""
+    page = TavernBrewfilePage()
+    rows = (page.source_notice, page.source_row, page.deps_row)
+
+    assert all(isinstance(row, Adw.ActionRow) for row in rows)
+    assert {row.get_parent() for row in rows} == {page.source_notice.get_parent()}
+    assert page.source_notice.get_parent().has_css_class('boxed-list')
+    # An unreadable Brewfile puts text from outside in the notice.
+    assert not page.source_notice.get_use_markup()
+
+    opened = []
+    monkeypatch.setattr(page, 'get_root', lambda: None)
+    monkeypatch.setattr('tavern.brewfile_page.show_command',
+                        lambda _root, title, *_args, **_kwargs: opened.append(title))
+    page._document = SimpleNamespace(source='brew "git"')
+    page.source_row.activate()
+    page.deps_row.activate()
+    assert opened == ['Complete Brewfile', 'Trust This Brewfile?']

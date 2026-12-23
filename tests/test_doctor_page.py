@@ -1,6 +1,7 @@
 """The Doctor page renders reports and retries without real Homebrew calls."""
 from types import SimpleNamespace
 
+import pytest
 from gi.repository import Gtk
 
 from tavern import doctor, doctor_page
@@ -40,6 +41,98 @@ def test_report_error_and_recovery(monkeypatch):
     page._complete(parse_report('Ready to brew', 0), None)
     assert page.status_label.get_label() == 'No problems found'
     assert not page.findings_list.get_visible()
+
+
+def test_progress_text_of_a_good_check_is_not_an_error():
+    """brew writes download progress to stderr even when the check works (#441, D3)."""
+    progress = '==> Downloading https://formulae.brew.sh/api/cask.jws.json\n######## 100.0%\n'
+    page = doctor_page.TavernDoctorPage()
+
+    page._complete(DoctorReport((), '{}\n\n' + progress, 1, progress), None)
+
+    assert not page.error_label.get_visible()
+    buffer = page.raw_view.get_buffer()
+    assert progress in buffer.get_text(*buffer.get_bounds(), False)
+
+    stderr = progress + '\x1b[31mError:\x1b[0m Failed to read the tap\n'
+    page._complete(DoctorReport((), stderr, 1, stderr), None)
+
+    assert page.error_label.get_visible()
+    assert page.error_label.get_label() == 'Error: Failed to read the tap'
+
+
+def test_failed_check_shows_the_failure_without_progress_text():
+    page = doctor_page.TavernDoctorPage()
+
+    page._complete(None, 'Invalid Homebrew diagnostic JSON\n==> Downloading https://example.org\n'
+                         '#=#=#\n######## 100.0%\ncurl: (6) Could not resolve host')
+
+    assert page.error_label.get_visible()
+    assert page.error_label.get_label() == (
+        'Invalid Homebrew diagnostic JSON\ncurl: (6) Could not resolve host')
+
+
+@pytest.mark.parametrize('line', [
+    '==> Downloading https://formulae.brew.sh/api/formula.jws.json',
+    '==> Downloading from https://ghcr.io/v2/homebrew/core/portable-ruby/blobs/sha256:0',
+    '==> Fetching downloads for: portable-ruby',
+    '==> Pouring portable-ruby-3.4.5.x86_64_linux.bottle.tar.gz',
+    '==> Auto-updating Homebrew...',
+    '==> Auto-updated Homebrew!',
+    '==> Updating Homebrew...',
+    '==> Updated Homebrew from 4.6.0 (abc) to 4.6.1 (def).',
+    '==> Tapping homebrew/core',
+    '\x1b[34m==>\x1b[0m \x1b[1mDownloading https://example.org\x1b[0m',
+    '\u2714\ufe0e JSON API cask.jws.json',
+    '######## 100.0%',
+])
+def test_known_progress_lines_are_not_failure_text(line):
+    assert doctor.without_progress(line + '\ncurl: (6) no host') == 'curl: (6) no host'
+
+
+@pytest.mark.parametrize('line', [
+    '==> Error: Failed to read the tap',
+    '==> Permission denied @ rb_sysopen',
+    '==> Downloading failed: connection reset',
+    '==> Downloading https://example.org failed',
+    '==> Tapping homebrew/core failed',
+    '\u2718 JSON API cask.jws.json',
+])
+def test_other_marked_lines_stay_in_the_failure_text(line):
+    """``==>`` alone does not make a line progress: it can be the only detail."""
+    page = doctor_page.TavernDoctorPage()
+
+    page._complete(None, '==> Downloading https://example.org\n' + line)
+
+    assert page.error_label.get_visible()
+    assert page.error_label.get_label() == line
+
+
+def test_marked_error_of_a_good_check_is_shown():
+    assert doctor.reported_errors(
+        '==> Downloading https://example.org\n==> Error: Failed to read the tap\n'
+    ) == '==> Error: Failed to read the tap'
+
+
+def test_failure_with_only_progress_text_states_the_exit_status():
+    with pytest.raises(doctor.DoctorError, match='^brew doctor exited with status 1$'):
+        parse_report('==> Downloading https://example.org\n######## 100.0%\n', 1)
+
+
+@pytest.mark.parametrize('count, title', [
+    (1, '1 issue can be fixed automatically'),
+    (2, '2 issues can be fixed automatically'),
+])
+def test_fix_all_banner_uses_the_plural_forms_of_the_catalog(monkeypatch, count, title):
+    forms = []
+    monkeypatch.setattr(doctor_page.gettext, 'ngettext',
+                        lambda one, many, n: forms.append(n) or (one if n == 1 else many))
+    page = doctor_page.TavernDoctorPage()
+
+    page._update_fix_all_banner(SimpleNamespace(issues=[SimpleNamespace(is_runnable=True)] * count))
+
+    assert page.fix_all_banner.get_title() == title
+    assert forms == [count]
 
 
 def test_refresh_suppresses_duplicate_runs_and_delivers_on_main_loop(monkeypatch):
