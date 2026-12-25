@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import ast
+import io
 import json
 import os
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tavern.cache_policy import CacheManager, cache_manager_for, icon_cache_name
+from tavern.cache_policy import CacheManager, cache_manager_for, cache_slug, icon_cache_name
 
 
 def test_atomic_json_roundtrip(tmp_path):
@@ -343,3 +344,157 @@ def test_atomic_write_cleans_up_temp_file_on_flush_error(tmp_path, monkeypatch):
 ])
 def test_icon_cache_name_is_one_safe_component(name, expected):
     assert icon_cache_name(name) == expected
+
+
+@pytest.mark.parametrize('name, expected', [
+    ('', 'unnamed'),
+    (None, 'unnamed'),
+    ('..', 'unnamed'),
+    ('a..b', 'a_b'),
+    ('Xcode-X', 'Xcode-X'),
+])
+def test_cache_slug_edge_cases(name, expected):
+    assert cache_slug(name) == expected
+
+
+def test_new_cache_creates_missing_parents_and_reports_a_reset(tmp_path):
+    root = tmp_path / 'a' / 'b' / 'cache'
+    first = CacheManager(root)
+    assert first.schema_reset is True
+    assert (root / 'CACHE_VERSION').read_bytes() == b'1\n'
+    first.atomic_write_bytes(root / 'kept', b'data')
+
+    again = CacheManager(root)
+
+    assert again.schema_reset is False
+    assert (root / 'kept').read_bytes() == b'data'
+
+
+def test_other_schema_version_discards_the_cache(tmp_path):
+    (tmp_path / 'CACHE_VERSION').write_bytes(b'0\n')
+    (tmp_path / 'old.json').write_bytes(b'{}')
+
+    manager = CacheManager(tmp_path)
+
+    assert manager.schema_reset is True
+    assert not (tmp_path / 'old.json').exists()
+    assert (tmp_path / 'CACHE_VERSION').read_bytes() == b'1\n'
+
+
+def test_cache_files_are_utf8_whatever_the_locale_encoding(tmp_path, monkeypatch):
+    # pathlib and tempfile ask io.text_encoding() for the default encoding.
+    monkeypatch.setattr(io, 'text_encoding', lambda encoding, stacklevel=2: encoding or 'utf-16')
+    manager = CacheManager(tmp_path)
+    path = tmp_path / 'catalog.json'
+    manager.atomic_write_json(path, {'a': [1, 2]})
+
+    assert (tmp_path / 'CACHE_VERSION').read_bytes() == b'1\n'
+    assert path.read_bytes() == b'{"a":[1,2]}'
+    assert CacheManager(tmp_path).schema_reset is False
+    path.write_bytes('"é"'.encode())
+    assert manager.read_json(path, 60)[0] == 'é'
+
+
+def test_path_escape_error_names_the_reason(tmp_path):
+    manager = CacheManager(tmp_path / 'cache')
+    with pytest.raises(ValueError, match='^cache path escapes Tavern cache directory$'):
+        manager.read_json(tmp_path / 'outside', 60)
+
+
+def test_atomic_write_stages_beside_a_nested_target(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    target = tmp_path / 'a' / 'b' / 'entry'
+    real_replace = os.replace
+    sources, removed = [], []
+
+    def record_replace(src, dst):
+        sources.append(Path(src))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, 'replace', record_replace)
+    monkeypatch.setattr(Path, 'unlink', lambda self, *a, **kw: removed.append(self))
+    manager.atomic_write_bytes(target, b'data')
+
+    assert target.read_bytes() == b'data'
+    assert [source.parent for source in sources] == [target.parent]
+    # The staged file became the target, so there is nothing to clean up.
+    assert removed == []
+
+
+def test_atomic_write_reports_a_temp_file_creation_error(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise OSError('no space')
+
+    monkeypatch.setattr(tempfile, 'NamedTemporaryFile', fail)
+    with pytest.raises(OSError, match='no space'):
+        manager.atomic_write_bytes(tmp_path / 'entry', b'data')
+
+
+def test_write_over_quota_keeps_the_new_entry_and_version_marker(tmp_path):
+    manager = CacheManager(tmp_path, max_bytes=0)
+    manager.atomic_write_bytes(tmp_path / 'entry', b'data')
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['CACHE_VERSION', 'entry']
+
+
+def test_quota_keeps_a_cache_that_is_exactly_full(tmp_path):
+    manager = CacheManager(tmp_path)
+    manager.atomic_write_bytes(tmp_path / 'entry', b'data')
+    manager.max_bytes = manager.size_bytes()
+    assert manager.enforce_quota() == manager.max_bytes
+    assert (tmp_path / 'entry').exists()
+
+
+def test_accounting_continues_past_a_vanished_file(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    real = tmp_path / 'entry'
+    manager.atomic_write_bytes(real, b'data')
+    monkeypatch.setattr(manager, 'files', lambda: [tmp_path / 'vanished', real])
+    assert manager.size_bytes() == 4
+    assert manager.enforce_quota() == 4
+
+
+def test_read_json_of_a_missing_entry_is_stale(tmp_path):
+    assert CacheManager(tmp_path).read_json(tmp_path / 'absent.json', 60) == (None, True)
+
+
+def test_read_json_age_uses_the_clock_and_includes_the_limit(tmp_path):
+    manager = CacheManager(tmp_path)
+    path = tmp_path / 'catalog.json'
+    manager.atomic_write_json(path, [])
+    assert manager.read_json(path, 3600) == ([], False)
+    os.utime(path, (1000, 1000))
+    assert manager.read_json(path, 60, now=1060) == ([], False)
+
+
+def test_clear_removes_nested_directories(tmp_path):
+    manager = CacheManager(tmp_path)
+    manager.atomic_write_bytes(tmp_path / 'a' / 'b' / 'entry', b'data')
+    manager.clear()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_clear_continues_after_one_entry_cannot_be_removed(tmp_path, monkeypatch):
+    manager = CacheManager(tmp_path)
+    for name in ('a', 'z'):
+        manager.atomic_write_bytes(tmp_path / name, b'data')
+    real_unlink = Path.unlink
+
+    def fail_for_z(self, *args, **kwargs):
+        if self.name == 'z':
+            raise PermissionError('cannot remove')
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', fail_for_z)
+    manager.clear()
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['z']
+
+
+def test_manager_is_reused_while_the_cache_directory_is_unchanged(tmp_path):
+    class Owner:
+        _cache_dir = str(tmp_path)
+
+    owner = Owner()
+    assert cache_manager_for(owner) is cache_manager_for(owner)
