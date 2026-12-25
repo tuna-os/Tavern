@@ -38,3 +38,6 @@ skills/
 /dist/
 build-ui/
 junit.xml
+
+# mutmut work tree
+mutants/

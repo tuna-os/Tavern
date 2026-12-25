@@ -12,3 +12,11 @@ addopts = [
 markers = [
     "slow: marks tests that are slow (deselect with '-m \"not slow\"')",
 ]
+
+# Mutation testing of the cache lifecycle: `python3 -m mutmut run` (see CONTRIBUTING.md).
+[tool.mutmut]
+# All of src/ is copied so tests/conftest.py can load it as `tavern`;
+# only cache_policy.py is mutated.
+source_paths = ["src"]
+only_mutate = ["src/cache_policy.py"]
+pytest_add_cli_args_test_selection = ["tests/test_cache_policy.py"]

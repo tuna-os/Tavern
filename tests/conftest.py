@@ -36,6 +36,13 @@ tavern_pkg = importlib.util.module_from_spec(spec)
 sys.modules['tavern'] = tavern_pkg
 spec.loader.exec_module(tavern_pkg)
 
+# mutmut names the mutants of src/cache_policy.py ``cache_policy.*`` and only
+# switches them on in a module of that name. Under mutmut, load it as such and
+# let ``tavern.cache_policy`` be the same module.
+if 'MUTANT_UNDER_TEST' in os.environ:
+    tavern_pkg.cache_policy = importlib.import_module('cache_policy')
+    sys.modules['tavern.cache_policy'] = tavern_pkg.cache_policy
+
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
