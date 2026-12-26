@@ -8,6 +8,7 @@
 
 import json
 import os
+import threading
 
 import pytest
 
@@ -71,9 +72,21 @@ def plain_brew_cmd(monkeypatch):
 
 @pytest.fixture
 def idle(monkeypatch):
-    """Capture GLib.idle_add invocations instead of scheduling them."""
+    """Capture this thread's GLib.idle_add calls instead of scheduling them.
+
+    The patch is process-wide, so calls from threads that earlier tests left
+    running go to the real function.
+    """
     calls = []
-    monkeypatch.setattr(taps_mod.GLib, 'idle_add', lambda fn, *a, **k: calls.append((fn, a, k)) or 1)
+    real_idle_add = taps_mod.GLib.idle_add
+    test_thread = threading.current_thread()
+
+    def capture(fn, *a, **k):
+        if threading.current_thread() is not test_thread:
+            return real_idle_add(fn, *a, **k)
+        return calls.append((fn, a, k)) or 1
+
+    monkeypatch.setattr(taps_mod.GLib, 'idle_add', capture)
     return calls
 
 
@@ -431,6 +444,13 @@ class TestLoadTapPackages:
         assert non_core == []
         assert sorted(p.name for p in new_formulae) == ['corepkg']
         assert f_changed is True
+    def test_idle_capture_ignores_other_threads(self, idle):
+        # A thread that an earlier test left running must not show up here.
+        other = threading.Thread(target=taps_mod.GLib.idle_add, args=(lambda: False,))
+        other.start()
+        other.join()
+        assert idle == []
+
     def test_no_taps_dir_returns_silently(self, host, idle, fake_taps_root, monkeypatch):
         # Make every hardcoded candidate root a miss so the scan bails early.
         real_isdir = os.path.isdir
