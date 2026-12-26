@@ -63,11 +63,24 @@ jobs:
             src/tavern.gresource.xml
 
       - name: Run test suite
+        id: tests
         # xvfb because widget construction needs a display; dbus-run-session so
         # libadwaita is not warning about a missing session bus on every test.
         run: |
+          set -o pipefail
           xvfb-run -a dbus-run-session -- \
-            python3 -m pytest tests/ -m "not slow" --junitxml=junit.xml
+            python3 -m pytest tests/ -m "not slow" --junitxml=junit.xml 2>&1 |
+            tee pytest.log
+
+      # The job log needs a sign-in; annotations are readable without one.
+      - name: Annotate test failure
+        if: failure() && steps.tests.outcome == 'failure'
+        run: |
+          report=$(grep -E '^(FAILED|ERROR) |Fatal Python error|^ +File "' pytest.log ||
+            tail -n 30 pytest.log)
+          report=$(head -n 40 <<<"$report")
+          report=${report//'%'/%25}
+          echo "::error title=pytest failure::${report//$'\n'/%0A}"
 
       - name: Check translation coverage
         run: python3 tools/check-translations.py
