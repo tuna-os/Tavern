@@ -8,7 +8,7 @@ import pytest
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from tavern.application import TavernApplication
-from tavern.backend import Package
+from tavern.backend import BrewBackend, Package
 from tavern.brewfile_page import TavernBrewfilePage
 from tavern.installed_page import TavernInstalledPage
 from tavern.package_details import TavernPackageDetails
@@ -211,7 +211,9 @@ def test_wide_tap_page_keeps_the_sidebar_beside_the_packages():
 
 @pytest.mark.skipif(not hasattr(Adw, 'Spinner'),
                     reason='needs libadwaita >= 1.6 for Adw.Spinner')
-def test_main_window_header_fits_at_360px():
+def test_main_window_header_fits_at_360px(monkeypatch):
+    # A real load downloads the catalogs in a thread that outlives this test.
+    monkeypatch.setattr(BrewBackend, 'load_all_async', lambda self: None)
     app = TavernApplication(
         version='1.0.0', application_id='org.tunaos.tavern.TestNarrowHeader')
     app.register(None)
