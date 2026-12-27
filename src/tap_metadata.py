@@ -11,9 +11,26 @@ def _read_header(path):
         return None
 
 
-def _extract(source, pattern, default=''):
-    match = re.search(pattern, source, re.MULTILINE)
-    return match.group(1).strip() if match else default
+# A Ruby string literal in either quote style. Each alternative allows
+# backslash escapes and the other quote character inside.
+_QUOTED = r'(?:"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\')'
+
+
+def _unescape(value, quote):
+    # Ruby single-quoted strings only treat \\ and \' as escapes.
+    if quote == "'":
+        return re.sub(r"\\([\\'])", r'\1', value)
+    return re.sub(r'\\(.)', r'\1', value, flags=re.DOTALL)
+
+
+def _extract(source, prefix, default=''):
+    """Return the string literal that follows the regex ``prefix``."""
+    match = re.search(prefix + _QUOTED, source, re.MULTILINE)
+    if not match:
+        return default
+    if match.group(1) is not None:
+        return _unescape(match.group(1), '"').strip()
+    return _unescape(match.group(2), "'").strip()
 
 
 def parse_formula_file(path, tap_name, package_name):
@@ -22,19 +39,21 @@ def parse_formula_file(path, tap_name, package_name):
     if source is None:
         return None
 
-    version = _extract(source, r'^\s*version\s+["\']([^"\']+)["\']') or _extract(
-        source, r'tag:\s+["\']v?([^"\']+)["\']'
-    )
+    version = _extract(source, r'^\s*version\s+')
+    if not version:
+        version = _extract(source, r'tag:\s+')
+        if version.startswith('v'):
+            version = version[1:]
     return {
         'name': package_name,
         'full_name': f'{tap_name}/{package_name}',
-        'desc': _extract(source, r'^\s*desc\s+["\']([^"\']+)["\']'),
-        'homepage': _extract(source, r'^\s*homepage\s+["\']([^"\']+)["\']'),
+        'desc': _extract(source, r'^\s*desc\s+'),
+        'homepage': _extract(source, r'^\s*homepage\s+'),
         'versions': {'stable': version},
-        'license': _extract(source, r'^\s*license\s+["\']([^"\']+)["\']'),
+        'license': _extract(source, r'^\s*license\s+'),
         'urls': {
             'stable': {
-                'url': _extract(source, r'^\s*url\s+["\']([^"\']+)["\']')
+                'url': _extract(source, r'^\s*url\s+')
             }
         },
     }
@@ -46,8 +65,8 @@ def parse_cask_file(path, tap_name, package_name):
     if source is None:
         return None
 
-    name = _extract(source, r'^\s*name\s+["\']([^"\']+)["\']')
-    description = _extract(source, r'^\s*desc\s+["\']([^"\']+)["\']')
+    name = _extract(source, r'^\s*name\s+')
+    description = _extract(source, r'^\s*desc\s+')
     token_match = re.search(r'cask\s+["\']([^"\']+)["\']', source)
     token = token_match.group(1) if token_match else package_name
     depends_on = {}
@@ -59,8 +78,8 @@ def parse_cask_file(path, tap_name, package_name):
         'full_token': f'{tap_name}/{token}',
         'name': [name] if name else ([description] if description else [token]),
         'desc': description,
-        'homepage': _extract(source, r'^\s*homepage\s+["\']([^"\']+)["\']'),
-        'version': _extract(source, r'^\s*version\s+["\']([^"\']+)["\']'),
-        'url': _extract(source, r'^\s*url\s+["\']([^"\']+)["\']'),
+        'homepage': _extract(source, r'^\s*homepage\s+'),
+        'version': _extract(source, r'^\s*version\s+'),
+        'url': _extract(source, r'^\s*url\s+'),
         'depends_on': depends_on,
     }
