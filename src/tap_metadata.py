@@ -67,10 +67,10 @@ def parse_cask_file(path, tap_name, package_name):
 
     name = _extract(source, r'^\s*name[ \t]+')
     description = _extract(source, r'^\s*desc[ \t]+')
-    token_match = re.search(r'cask\s+["\']([^"\']+)["\']', source)
+    token_match = re.search(r'cask[ \t]+["\']([^"\'\r\n]+)["\']', source)
     token = token_match.group(1) if token_match else package_name
     depends_on = {}
-    if 'macos' in source.lower() and re.search(r'depends_on\s+macos:', source):
+    if 'macos' in source.lower() and re.search(r'depends_on[ \t]+macos:', source):
         depends_on['macos'] = True
 
     return {

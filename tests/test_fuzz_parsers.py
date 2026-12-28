@@ -169,12 +169,15 @@ _LITERAL = st.one_of(
 _RUBY_LINE = st.one_of(
     st.tuples(
         st.sampled_from(['', ' ', '  ', '\t']),
-        st.sampled_from(_KEYWORDS + ['tag:']),
+        st.sampled_from(_KEYWORDS + ['tag:', 'cask', 'depends_on', 'macos:']),
         st.sampled_from([' ', '  ', '\t', '']),
         _LITERAL | st.just(''),
     ).map(''.join),
     _LITERAL.map(lambda lit: f'  {lit}'),
-    st.sampled_from(['class X', "cask 'x' do", 'end', '', '  # note']),
+    st.sampled_from([
+        'class X', "cask 'x' do", 'end', '', '  # note',
+        '  depends_on macos: :big_sur', '  macos: :big_sur', 'cask', '  depends_on',
+    ]),
 )
 _RUBY_LINES = st.lists(_RUBY_LINE, max_size=15).map('\n'.join)
 
@@ -234,6 +237,13 @@ def test_tap_parsers_take_values_from_the_keyword_line(tmp_path_factory, text):
         assert '\n' not in value and '\r' not in value
         if value:
             assert _keyword_has_literal_on_its_line(text, keyword)
+    # The token and the macOS dependency also come from a single line.
+    assert '\n' not in cask['token'] and '\r' not in cask['token']
+    assert cask['full_token'] == f"t/t/{cask['token']}"
+    if cask['token'] != 'pkg':
+        assert re.search(r'cask[ \t]+["\'][^"\'\r\n]+["\']', text)
+    if cask['depends_on'].get('macos'):
+        assert re.search(r'depends_on[ \t]+macos:', text)
     # Formula versions also fall back to a `tag:` literal.
     if formula['versions']['stable'] and not _keyword_has_literal_on_its_line(
         text, 'version'

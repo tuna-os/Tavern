@@ -98,5 +98,19 @@ class TestCask:
         assert data['version'] == ''
         assert data['url'] == ''
 
+    def test_bare_cask_does_not_take_a_token_from_a_later_line(self, tmp_path):
+        path = _write(tmp_path, "cask\n  'other'\nend\n")
+        data = parse_cask_file(path, 't/t', 'foo')
+        assert data['token'] == 'foo'
+        assert data['full_token'] == 't/t/foo'
+
+    def test_bare_depends_on_does_not_take_macos_from_a_later_line(self, tmp_path):
+        path = _write(tmp_path, "cask 'foo' do\n  depends_on\n  macos: :big_sur\nend\n")
+        assert parse_cask_file(path, 't/t', 'foo')['depends_on'] == {}
+
+    def test_depends_on_macos_on_one_line(self, tmp_path):
+        path = _write(tmp_path, "cask 'foo' do\n  depends_on macos: :big_sur\nend\n")
+        assert parse_cask_file(path, 't/t', 'foo')['depends_on'] == {'macos': True}
+
     def test_missing_file_returns_none(self, tmp_path):
         assert parse_cask_file(str(tmp_path / 'nope.rb'), 't/t', 'foo') is None
