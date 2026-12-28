@@ -39,21 +39,21 @@ def parse_formula_file(path, tap_name, package_name):
     if source is None:
         return None
 
-    version = _extract(source, r'^\s*version\s+')
+    version = _extract(source, r'^\s*version[ \t]+')
     if not version:
-        version = _extract(source, r'tag:\s+')
+        version = _extract(source, r'tag:[ \t]+')
         if version.startswith('v'):
             version = version[1:]
     return {
         'name': package_name,
         'full_name': f'{tap_name}/{package_name}',
-        'desc': _extract(source, r'^\s*desc\s+'),
-        'homepage': _extract(source, r'^\s*homepage\s+'),
+        'desc': _extract(source, r'^\s*desc[ \t]+'),
+        'homepage': _extract(source, r'^\s*homepage[ \t]+'),
         'versions': {'stable': version},
-        'license': _extract(source, r'^\s*license\s+'),
+        'license': _extract(source, r'^\s*license[ \t]+'),
         'urls': {
             'stable': {
-                'url': _extract(source, r'^\s*url\s+')
+                'url': _extract(source, r'^\s*url[ \t]+')
             }
         },
     }
@@ -65,8 +65,8 @@ def parse_cask_file(path, tap_name, package_name):
     if source is None:
         return None
 
-    name = _extract(source, r'^\s*name\s+')
-    description = _extract(source, r'^\s*desc\s+')
+    name = _extract(source, r'^\s*name[ \t]+')
+    description = _extract(source, r'^\s*desc[ \t]+')
     token_match = re.search(r'cask\s+["\']([^"\']+)["\']', source)
     token = token_match.group(1) if token_match else package_name
     depends_on = {}
@@ -78,8 +78,8 @@ def parse_cask_file(path, tap_name, package_name):
         'full_token': f'{tap_name}/{token}',
         'name': [name] if name else ([description] if description else [token]),
         'desc': description,
-        'homepage': _extract(source, r'^\s*homepage\s+'),
-        'version': _extract(source, r'^\s*version\s+'),
-        'url': _extract(source, r'^\s*url\s+'),
+        'homepage': _extract(source, r'^\s*homepage[ \t]+'),
+        'version': _extract(source, r'^\s*version[ \t]+'),
+        'url': _extract(source, r'^\s*url[ \t]+'),
         'depends_on': depends_on,
     }

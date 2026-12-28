@@ -28,6 +28,13 @@ class TestFormula:
         path = _write(tmp_path, f'class Foo < Formula\n  {line}\nend\n')
         assert parse_formula_file(path, 't/t', 'foo')['desc'] == expected
 
+    def test_bare_keyword_does_not_take_a_later_line(self, tmp_path):
+        # A bare `version` is a Ruby method call, not a value on the next line.
+        path = _write(tmp_path, 'class X\n  desc "a"\n  version\n  "1.0"\n')
+        data = parse_formula_file(path, 't/t', 'x')
+        assert data['versions']['stable'] == ''
+        assert data['desc'] == 'a'
+
     def test_single_quoted_fields(self, tmp_path):
         path = _write(
             tmp_path,
@@ -84,6 +91,12 @@ class TestCask:
         assert data['version'] == '2.0'
         assert data['homepage'] == 'https://foo.example'
         assert data['url'] == 'https://foo.example/foo.dmg'
+
+    def test_bare_keyword_does_not_take_a_later_line(self, tmp_path):
+        path = _write(tmp_path, "cask 'foo' do\n  version\n  '2.0'\n  url\n  'u'\nend\n")
+        data = parse_cask_file(path, 't/t', 'foo')
+        assert data['version'] == ''
+        assert data['url'] == ''
 
     def test_missing_file_returns_none(self, tmp_path):
         assert parse_cask_file(str(tmp_path / 'nope.rb'), 't/t', 'foo') is None
