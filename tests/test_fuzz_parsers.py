@@ -22,6 +22,7 @@ from tavern.backend_icons import ico_to_png
 from tavern.brewfile_document import UnreviewableBrewfile, _check_reviewable
 from tavern.doctor import DoctorError, parse_json_report, parse_report
 from tavern.readme_renderer import strip_unsafe_html
+from tavern.tap_metadata import parse_cask_file, parse_formula_file
 
 FUZZ = settings(
     max_examples=100,
@@ -144,3 +145,107 @@ def test_media_extractors_never_raise(text):
     assert all(isinstance(s, str) for s in media._html_image_sources(text))
     for rel, href in media._icon_links(text):
         assert isinstance(rel, str) and href
+
+
+_RUBY_FRAGMENTS = st.sampled_from([
+    'class X', 'cask ', 'do', 'end', 'desc', 'version', 'url', 'homepage',
+    'license', 'name', 'tag:', 'depends_on macos:', ' ', '\t', '\n', '\r\n',
+    '"', "'", '\\', '\\"', "\\'", '1.0', 'a', '#',
+])
+_RUBY_TEXT = (
+    st.lists(_RUBY_FRAGMENTS, max_size=60).map(''.join) | st.text(max_size=300)
+)
+
+_KEYWORDS = ['desc', 'version', 'url', 'homepage', 'license', 'name']
+_LITERAL_BODY = st.lists(
+    st.sampled_from(list('abc XYZ.:/-_01') + ['\\\\']), max_size=10
+).map(''.join)
+_LITERAL = st.one_of(
+    _LITERAL_BODY.map(lambda b: f'"{b}"'),
+    _LITERAL_BODY.map(lambda b: f"'{b}'"),
+)
+# One source line: a keyword with a literal, a bare keyword, or filler. No
+# literal here spans lines, so no extracted value may contain a newline.
+_RUBY_LINE = st.one_of(
+    st.tuples(
+        st.sampled_from(['', ' ', '  ', '\t']),
+        st.sampled_from(_KEYWORDS + ['tag:', 'cask', 'depends_on', 'macos:']),
+        st.sampled_from([' ', '  ', '\t', '']),
+        _LITERAL | st.just(''),
+    ).map(''.join),
+    _LITERAL.map(lambda lit: f'  {lit}'),
+    st.sampled_from([
+        'class X', "cask 'x' do", 'end', '', '  # note',
+        '  depends_on macos: :big_sur', '  macos: :big_sur', 'cask', '  depends_on',
+    ]),
+)
+_RUBY_LINES = st.lists(_RUBY_LINE, max_size=15).map('\n'.join)
+
+
+def _string_fields(data):
+    """Yield every string a parsed formula or cask dict carries."""
+    for value in data.values():
+        if isinstance(value, dict):
+            yield from _string_fields(value)
+        elif isinstance(value, list):
+            yield from value
+        elif isinstance(value, str):
+            yield value
+        else:
+            assert isinstance(value, bool)
+
+
+def _parse_ruby(parser, tmp_path_factory, text):
+    path = tmp_path_factory.mktemp('rb') / 'pkg.rb'
+    path.write_bytes(text.encode('utf-8', errors='replace'))
+    return parser(str(path), 't/t', 'pkg')
+
+
+@FUZZ
+@given(_RUBY_TEXT)
+def test_tap_parsers_return_str_fields_on_arbitrary_text(tmp_path_factory, text):
+    for parser in (parse_formula_file, parse_cask_file):
+        data = _parse_ruby(parser, tmp_path_factory, text)
+        assert isinstance(data, dict)
+        for field in _string_fields(data):
+            assert isinstance(field, str)
+            # A newline can only come from a quoted literal that spans lines.
+            assert '\n' not in field or '\n' in text or '\r' in text
+
+
+def _keyword_has_literal_on_its_line(text, keyword):
+    pattern = re.compile(rf'[ \t]*{keyword}[ \t]+["\']')
+    return any(pattern.match(line) for line in text.split('\n'))
+
+
+@FUZZ
+@given(_RUBY_LINES)
+def test_tap_parsers_take_values_from_the_keyword_line(tmp_path_factory, text):
+    formula = _parse_ruby(parse_formula_file, tmp_path_factory, text)
+    cask = _parse_ruby(parse_cask_file, tmp_path_factory, text)
+    scalars = [
+        (formula['desc'], 'desc'),
+        (formula['homepage'], 'homepage'),
+        (formula['license'], 'license'),
+        (formula['urls']['stable']['url'], 'url'),
+        (cask['desc'], 'desc'),
+        (cask['homepage'], 'homepage'),
+        (cask['version'], 'version'),
+        (cask['url'], 'url'),
+    ]
+    for value, keyword in scalars:
+        assert '\n' not in value and '\r' not in value
+        if value:
+            assert _keyword_has_literal_on_its_line(text, keyword)
+    # The token and the macOS dependency also come from a single line.
+    assert '\n' not in cask['token'] and '\r' not in cask['token']
+    assert cask['full_token'] == f"t/t/{cask['token']}"
+    if cask['token'] != 'pkg':
+        assert re.search(r'cask[ \t]+["\'][^"\'\r\n]+["\']', text)
+    if cask['depends_on'].get('macos'):
+        assert re.search(r'depends_on[ \t]+macos:', text)
+    # Formula versions also fall back to a `tag:` literal.
+    if formula['versions']['stable'] and not _keyword_has_literal_on_its_line(
+        text, 'version'
+    ):
+        assert re.search(r'tag:[ \t]+["\']', text)
