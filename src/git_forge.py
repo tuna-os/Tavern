@@ -12,6 +12,7 @@ import json
 from abc import ABC, abstractmethod
 from urllib.request import urlopen, Request
 from urllib.error import URLError
+from urllib.parse import urlsplit
 
 from .logging_util import get_logger
 
@@ -100,7 +101,6 @@ class GitLabForge(GitForge):
     """GitLab releases fetcher (gitlab.com)."""
     
     DOMAIN_PATTERN = re.compile(r'(?:https?://)?(?:www\.)?gitlab\.com')
-    REPO_PATTERN = re.compile(r'(https?://[^/]+)/(.+?)(?:\.git)?$')
     
     def detect_from_url(self, url: str) -> bool:
         """Check if URL is a GitLab project."""
@@ -220,13 +220,12 @@ def get_forge_for_url(source_url: str) -> tuple:
     # Try GitLab
     forge = GitLabForge()
     if forge.detect_from_url(source_url):
-        match = forge.REPO_PATTERN.search(source_url)
-        if match:
-            path = match.group(2).removesuffix('.git')
-            parts = path.split('/')
-            if len(parts) >= 2:
-                owner = parts[0]
-                repo = parts[-1]
+        url = urlsplit(source_url)
+        if url.scheme in ('http', 'https'):
+            # Source archives live under <project>/-/archive/...; groups may nest.
+            path = url.path.split('/-/')[0].strip('/').removesuffix('.git')
+            owner, _sep, repo = path.rpartition('/')
+            if owner and repo:
                 return forge, owner, repo
     
     _log.debug('No recognized git forge found in URL: %s', source_url)
