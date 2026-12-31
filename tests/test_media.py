@@ -1240,3 +1240,22 @@ class TestMediaUrlopenRedirectEndToEnd:
         finally:
             httpd.shutdown()
             t.join(timeout=5)
+
+
+# ─── Dotted repository names ─────────────────────────────────────────────────
+
+@pytest.mark.parametrize("fetch", [
+    lambda host, pkg: host._fetch_readme_thread(pkg, lambda p, t: None),
+    lambda host, pkg: host._fetch_readme_images(pkg),
+], ids=["readme", "readme_images"])
+def test_readme_fetch_keeps_dot_in_repo_name(host, idle, monkeypatch, fetch):
+    urls = []
+
+    def opener(req, timeout=None):
+        urls.append(req.full_url)
+        return _FakeResp(b'# readme')
+
+    monkeypatch.setattr(backend_transport, 'media_urlopen', opener)
+    fetch(host, _pkg(source_url='https://github.com/vercel/next.js'))
+    assert urls
+    assert all('/vercel/next.js/' in url for url in urls)

@@ -20,6 +20,7 @@ except (ImportError, ValueError):
 from . import backend_transport
 from .backend_icons import ico_to_png as _ico_to_png
 from .cache_policy import cache_manager_for, cache_slug, icon_cache_name
+from .git_forge import match_owner_repo
 from .logging_util import get_logger
 
 _log = get_logger('media')
@@ -519,16 +520,13 @@ class MediaMixin:
         thread.start()
 
     def _fetch_readme_thread(self, package, callback):
-        import re
-        GH_RE = re.compile(r'github\.com/([^/\s"\']+)/([^/\s"\'#?.]+)')
-
         owner, repo = None, None
         for candidate in (getattr(package, 'source_url', ''), package.homepage or ''):
             if not candidate:
                 continue
-            m = GH_RE.search(candidate)
-            if m:
-                o, r = m.group(1), m.group(2).removesuffix('.git')
+            found = match_owner_repo(candidate)
+            if found:
+                o, r = found
                 if o.lower() not in ('releases', 'downloads', 'mirrors', 'raw', 'orgs', 'users'):
                     owner, repo = o, r
                     break
@@ -602,8 +600,6 @@ class MediaMixin:
         on the Package object to avoid duplicate network hits when both
         the icon and screenshot threads run.
         """
-        import re
-
         # Cache on the package object so icon + screenshot threads share the result
         cached = getattr(package, '_readme_images', None)
         if cached is not None:
@@ -611,18 +607,15 @@ class MediaMixin:
 
         package._readme_images = []  # mark as attempted
 
-        GH_RE = re.compile(r'github\.com/([^/\s"\']+)/([^/\s"\'#?.]+)')
-
         owner, repo = None, None
         # source_url (stable tarball) is the most reliable source — check it first.
         # It's a direct GitHub archive/releases URL for the vast majority of formulae.
         for candidate in (getattr(package, 'source_url', ''), package.homepage or ''):
             if not candidate:
                 continue
-            m = GH_RE.search(candidate)
-            if m:
-                o = m.group(1)
-                r = m.group(2).removesuffix('.git')
+            found = match_owner_repo(candidate)
+            if found:
+                o, r = found
                 # Skip well-known non-project paths
                 if o.lower() in ('releases', 'downloads', 'mirrors', 'raw', 'orgs', 'users'):
                     continue
