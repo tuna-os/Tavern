@@ -206,6 +206,21 @@ def test_get_forge_for_url_keeps_names_ending_in_git_chars(name, suffix):
     assert repo == name
 
 
+@pytest.mark.parametrize("url, expected", [
+    ("https://github.com/vercel/next.js", ("vercel", "next.js")),
+    ("https://github.com/vercel/next.js.git", ("vercel", "next.js")),
+    ("https://github.com/vercel/next.js?tab=readme", ("vercel", "next.js")),
+    ("https://github.com/vercel/next.js#readme", ("vercel", "next.js")),
+    ("https://github.com/vercel/next.js/archive/refs/tags/v1.tar.gz", ("vercel", "next.js")),
+    ("https://github.com/hanthor/tavern.git", ("hanthor", "tavern")),
+    ("https://codeberg.org/a/b.c", ("a", "b.c")),
+    ("https://codeberg.org/a/b.c.git", ("a", "b.c")),
+])
+def test_get_forge_for_url_dotted_repo_names(url, expected):
+    _forge, owner, repo = get_forge_for_url(url)
+    assert (owner, repo) == expected
+
+
 @pytest.mark.parametrize(
     "url, expected_owner, expected_repo",
     [

@@ -37,11 +37,26 @@ class GitForge(ABC):
         pass
 
 
+def match_owner_repo(url: str, pattern: re.Pattern = None) -> tuple:
+    """Extract (owner, repo) from a repository URL, or None.
+
+    Dots are valid in repository names; only a trailing ``.git`` is dropped.
+    ``pattern`` defaults to GitHub's.
+    """
+    match = (pattern or GitHubForge.REPO_PATTERN).search(url)
+    if not match:
+        return None
+    owner, repo = match.group(1), match.group(2).removesuffix('.git')
+    if repo in ('', '.', '..'):
+        return None
+    return owner, repo
+
+
 class GitHubForge(GitForge):
     """GitHub releases fetcher."""
     
     DOMAIN_PATTERN = re.compile(r'(?:https?://)?(?:www\.)?github\.com')
-    REPO_PATTERN = re.compile(r'github\.com/([^/\s"\']+)/([^/\s"\'#?.]+)')
+    REPO_PATTERN = re.compile(r'github\.com/([^/\s"\']+)/([^/\s"\'#?]+)')
     API_BASE = 'https://api.github.com/repos'
     
     def detect_from_url(self, url: str) -> bool:
@@ -137,7 +152,7 @@ class CodebergForge(GitForge):
     """Codeberg (Gitea instance) releases fetcher."""
     
     DOMAIN_PATTERN = re.compile(r'(?:https?://)?(?:www\.)?codeberg\.org')
-    REPO_PATTERN = re.compile(r'codeberg\.org/([^/\s"\']+)/([^/\s"\'#?.]+)')
+    REPO_PATTERN = re.compile(r'codeberg\.org/([^/\s"\']+)/([^/\s"\'#?]+)')
     API_BASE = 'https://codeberg.org/api/v1/repos'
     
     def detect_from_url(self, url: str) -> bool:
@@ -191,16 +206,16 @@ def get_forge_for_url(source_url: str) -> tuple:
     # Try GitHub
     forge = GitHubForge()
     if forge.detect_from_url(source_url):
-        match = forge.REPO_PATTERN.search(source_url)
-        if match:
-            return forge, match.group(1), match.group(2)
+        found = match_owner_repo(source_url, forge.REPO_PATTERN)
+        if found:
+            return forge, *found
     
     # Try Codeberg
     forge = CodebergForge()
     if forge.detect_from_url(source_url):
-        match = forge.REPO_PATTERN.search(source_url)
-        if match:
-            return forge, match.group(1), match.group(2)
+        found = match_owner_repo(source_url, forge.REPO_PATTERN)
+        if found:
+            return forge, *found
     
     # Try GitLab
     forge = GitLabForge()
