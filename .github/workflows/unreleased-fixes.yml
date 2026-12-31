@@ -8,8 +8,9 @@ name: Unreleased fixes
 # FlatPark package, the AppImage, the Flatpak bundle, the macOS archive and
 # the Homebrew cask all carry one numbered release, so between releases a
 # merged security fix reaches no user, and nothing says that a release is
-# due. This check is the reminder. It reads commit titles and tags, runs
-# nothing from the tree, and releases nothing.
+# due. This check is the reminder. It reads commit messages and tags, and asks
+# GitHub which merged pull requests have the security label or closed an issue
+# with it. It runs nothing from the tree, and releases nothing.
 #
 # The script and its tests live in tuna-os/gtk-office-suite (tools/release),
 # where the check was accepted for every publishing repository
@@ -40,6 +41,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read  # reads the history and the tags; no write scope, no secret
+      pull-requests: read  # reads the merged pull requests and their labels
+      issues: read  # reads the labels of the issues they closed
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -52,7 +55,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           repository: tuna-os/gtk-office-suite
-          ref: b0bff11b87e0166f70fcdc1d56ae620f90258675
+          ref: c5ffc479983b078915b6ac277ca9d60d323642bd
           path: .release-check
           sparse-checkout: tools/release
           persist-credentials: false
@@ -60,14 +63,21 @@ jobs:
       - name: Fail when a merged security fix has waited over 7 days for a release
         # A fix counts when its title starts with fix(security), or starts
         # with fix, build or chore and names an advisory (GHSA-, CVE-) or
-        # carries Renovate's [security] mark.
+        # carries Renovate's [security] mark. It also counts when its message
+        # has a line "Security-Fix: yes", or when its pull request, or an
+        # issue that the pull request closed, has the security label. The
+        # label can be added after the merge.
         #
         # Only commits that change what a release ships count. The builds
         # take src, data, po, packaging, the Meson files, the Flatpak
         # manifest and run.sh, so the list is everything except the paths
-        # that no build reads.
+        # that no build reads: .github, docs, *.md, tests, tools, scripts
+        # and changelog.d.
+        env:
+          GH_TOKEN: ${{ github.token }}  # for the label query; read-only
         run: |
           python3 .release-check/tools/release/check_unreleased_security_fixes.py \
+            --github-label security \
             --subject '^(fix\(security\)|(fix|build|chore)(\([a-z0-9-]+\))?: .*((GHSA|CVE)-[0-9a-z]|\[security\]))' \
             --path . \
             --path ':(exclude).github' --path ':(exclude)docs' --path ':(exclude)*.md' \
