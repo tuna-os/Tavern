@@ -204,3 +204,45 @@ def test_get_forge_for_url_keeps_names_ending_in_git_chars(name, suffix):
     assert isinstance(forge, GitLabForge)
     assert owner == "group"
     assert repo == name
+
+
+@pytest.mark.parametrize(
+    "url, expected_owner, expected_repo",
+    [
+        (
+            "https://gitlab.com/graphviz/graphviz/-/archive/12.0/graphviz-12.0.tar.bz2",
+            "graphviz",
+            "graphviz",
+        ),
+        ("https://gitlab.com/group/sub/proj", "group/sub", "proj"),
+        (
+            "https://gitlab.com/group/sub/proj/-/archive/v1/proj-v1.tar.gz",
+            "group/sub",
+            "proj",
+        ),
+        ("https://gitlab.com/a/b/", "a", "b"),
+        ("https://gitlab.com/a/b.git/", "a", "b"),
+        ("https://gitlab.com/a/b?ref_type=heads#readme", "a", "b"),
+    ],
+)
+def test_get_forge_for_url_gitlab_paths(url, expected_owner, expected_repo):
+    forge, owner, repo = get_forge_for_url(url)
+    assert isinstance(forge, GitLabForge)
+    assert (owner, repo) == (expected_owner, expected_repo)
+
+
+def test_gitlab_nested_group_requests_full_project_path(monkeypatch):
+    requested = []
+
+    def mock_urlopen(req, timeout=None):
+        requested.append(req.full_url)
+        return BytesIO(b"[]")
+
+    monkeypatch.setattr("tavern.git_forge.urlopen", mock_urlopen)
+
+    forge, owner, repo = get_forge_for_url(
+        "https://gitlab.com/group/sub/proj/-/archive/v1/proj-v1.tar.gz"
+    )
+    forge.get_releases(owner, repo)
+
+    assert requested == ["https://gitlab.com/api/v4/projects/group%2Fsub%2Fproj/releases"]
