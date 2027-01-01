@@ -21,6 +21,7 @@ import tavern.url_security as us
 from tavern.backend_icons import ico_to_png
 from tavern.brewfile_document import UnreviewableBrewfile, _check_reviewable
 from tavern.doctor import DoctorError, parse_json_report, parse_report
+from tavern.external_links import parse_link
 from tavern.readme_renderer import strip_unsafe_html
 from tavern.tap_metadata import parse_cask_file, parse_formula_file
 
@@ -249,3 +250,25 @@ def test_tap_parsers_take_values_from_the_keyword_line(tmp_path_factory, text):
         text, 'version'
     ):
         assert re.search(r'tag:[ \t]+["\']', text)
+
+
+_LINK_FRAGMENTS = st.sampled_from([
+    'brew://', 'BREW://', 'https://formulae.brew.sh/', 'formula', 'formulae',
+    'cask', 'casks', 'tap', 'search', 'Search', '/', '%', '%00', '%0A', '%7F',
+    '%ED%A0%80', 'a', ' ', '\n', '\0',
+])
+# A scheme first, so that most examples get past the prefix check. st.characters()
+# also gives surrogates, which the default alphabet of st.text() leaves out.
+_LINKS = st.tuples(
+    st.sampled_from(['', 'brew://', 'brew://search/', 'https://formulae.brew.sh/']),
+    st.lists(_LINK_FRAGMENTS | st.characters(), max_size=40).map(''.join),
+).map(''.join)
+
+
+@FUZZ
+@given(_LINKS)
+def test_parse_link_returns_a_known_kind_and_a_clean_search(uri):
+    kind, value = parse_link(uri)
+    assert kind in (None, 'formula', 'cask', 'tap', 'search', 'package')
+    if kind == 'search':
+        assert not re.search('[\x00-\x1f\x7f\ud800-\udfff]', value)
