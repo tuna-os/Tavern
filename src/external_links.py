@@ -15,7 +15,7 @@ imports this module and does not load GTK.
 
 import re
 import subprocess
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 from gi.repository import Gio
 
@@ -140,7 +140,8 @@ def parse_link(uri):
         return kind, value
 
     if uri.lower().startswith(_BREW_WEB_PREFIX):
-        prefix, _slash, value = uri[len(_BREW_WEB_PREFIX):].partition('/')
+        # The query and the fragment are not part of the package name.
+        prefix, _slash, value = urlsplit(uri).path[1:].partition('/')
         if prefix.lower() in ('formula', 'cask') and value:
             return 'package', value.rstrip('/')
     return None, None
