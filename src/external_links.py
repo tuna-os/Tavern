@@ -134,7 +134,10 @@ def parse_link(uri):
         prefix, slash, value = target.partition('/')
         kind = _LINK_KINDS.get(prefix.lower()) if slash else None
         if kind is None:
-            return 'package', target
+            value = target.split('?', 1)[0].split('#', 1)[0].rstrip('/')
+            return 'package', value
+        if kind in ('formula', 'cask'):
+            value = value.split('?', 1)[0].split('#', 1)[0].rstrip('/')
         if kind == 'search':
             value = _CONTROL_CHARACTERS.sub(' ', unquote(value))
         return kind, value

@@ -272,3 +272,5 @@ def test_parse_link_returns_a_known_kind_and_a_clean_search(uri):
     assert kind in (None, 'formula', 'cask', 'tap', 'search', 'package')
     if kind == 'search':
         assert not re.search('[\x00-\x1f\x7f\ud800-\udfff]', value)
+    if kind in ('formula', 'cask', 'package'):
+        assert '?' not in value and '#' not in value and not value.endswith('/')
